@@ -15704,7 +15704,8 @@ function sjDariBaris(rows) {
    Ukuran yang SJ_MACET hari tidak bergerak (potong, tugas jahit, setoran, QC, atau target jahit) masuk "macet": tidak
    menahan Perlu PO, tetapi ditulis supaya PO-nya dicek. Catatan PO tidak diubah.
    1.5.76h (owner): yang masih di penjahit tidak pernah macet. Tetap dihitung sedang diproduksi; kartunya menulis jumlah
-   dan tanggal kabar terakhir (tugas jahit, setoran, atau QC terakhir ukuran itu, tanpa target). */
+   dan tanggal kabar terakhir (tugas jahit atau setoran terakhir penjahit yang masih memegang barangnya; QC dan target
+   tidak dihitung). */
 var SJ_MACET = 30;
 /* Tanggal gerak terakhir per PO dan ukuran. Target jahit ikut dihitung, supaya jahitan yang belum jatuh tempo tidak macet.
    QC tanpa rincian ukuran memakai ukuran setorannya. Persiapan bahan menggerakkan ukuran yang belum dipotong ('*'). */
@@ -15718,8 +15719,9 @@ function sjGerak() {
       if (!r || !r.poId || r.status === 'ditolak') return;
       var uk = ukuran(r), hari = r.tanggal || String(r.dibuat || '').slice(0, 10); if (!uk.length && r.setorId && setor[r.setorId]) uk = ukuran(setor[r.setorId]);
       [hari, r.target].forEach(function (d) { uk.forEach(function (s) { catat(r.poId, s, d); }); });
-      /* 1.5.76h: kabar terakhir dari penjahit (tugas jahit, setoran, QC) tanpa target, disimpan dengan awalan '@' */
-      if (i > 0) uk.forEach(function (s) { catat(r.poId, '@' + s, hari); });
+      /* 1.5.76h: kabar terakhir dari penjahit, tanpa target: tugas jahit dan setoran saja, per ukuran ('@M') dan per
+         penjahit ('@M|<id>'). QC tidak dihitung: itu pemeriksaan barang yang sudah kembali, bukan kabar dari penjahit. */
+      if (i === 1 || i === 2) uk.forEach(function (s) { catat(r.poId, '@' + s, hari); if (r.maklonId) catat(r.poId, '@' + s + '|' + r.maklonId, hari); });
     });
   });
   (S.state.rencanaPotong || []).forEach(function (r) { if (r && r.poId && r.status !== 'batal') [r.tanggal, String(r.dibuat || '').slice(0, 10), String(r.diubah || '').slice(0, 10)].forEach(function (d) { catat(r.poId, '*', d); }); });
@@ -15736,6 +15738,13 @@ function sjTahapUkuran(a, antre) {
   var t = []; if (sjDasarUkuran(a) - coreNum(a.kirim) > 0) t.push('belum ke penjahit'); if (coreNum(a.sisaMaklon) > 0) t.push('di penjahit');
   if (coreNum(a.diajukan) > 0) t.push('menunggu hitung'); if (coreNum(a.qcPerbaikan) > 0) t.push('diperbaiki');
   return t.join(', ') || 'menunggu hitung atau QC';
+}
+/* 1.5.76h: tanggal kabar terakhir barang yang masih di penjahit. Per penjahit yang masih memegang barang ukuran ini
+   (tugas jahit dikurangi yang sudah dihitung, di-reject, atau sedang diajukan), dari tugas jahit dan setorannya sendiri;
+   bila beberapa penjahit, yang paling lama diam yang ditulis. Tanpa rincian per penjahit dipakai tanggal ukuran itu. */
+function sjKabar(g, s, w) {
+  var m = (w && w.maklon) || {}, tgl = Object.keys(m).filter(function (id) { var x = m[id] || {}; return coreNum(x.kirim) - coreNum(x.diterima) - coreNum(x.reject) - coreNum(x.diajukan) > 0; }).map(function (id) { return g['@' + s + '|' + id]; }).filter(Boolean).sort();
+  return tgl[0] || g['@' + s] || '';
 }
 function sjProduksi(produkId, gerak) {
   var out = { po: [], uk: {}, kosong: [], macet: {}, jadi: {}, lama: {} }, pr = produkId ? D.produk[produkId] : null; if (!pr) return out;
@@ -15764,7 +15773,7 @@ function sjProduksi(produkId, gerak) {
         var diPenjahit = Math.min(jalan, Math.max(0, coreNum(a.sisaMaklon)));
         if (diPenjahit > 0) {
           var ul = out.uk[s] || (out.uk[s] = { jalan: 0, antre: false }); ul.jalan += diPenjahit; ul.lama = (ul.lama || 0) + diPenjahit;
-          (out.lama[s] || (out.lama[s] = [])).push({ po: po, pcs: diPenjahit, kabar: g['@' + s] || '' });
+          (out.lama[s] || (out.lama[s] = [])).push({ po: po, pcs: diPenjahit, kabar: sjKabar(g, s, wu[s]) });
         }
         if (!diPenjahit || jalan > diPenjahit) (out.macet[s] || (out.macet[s] = [])).push({ po: po, pcs: jalan - diPenjahit, sejak: sejak, tahap: sjTahapUkuran(diPenjahit ? Object.assign({}, a, { sisaMaklon: 0 }) : a, antre && !jalan) });
         return;

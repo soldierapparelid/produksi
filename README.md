@@ -20,7 +20,7 @@ Owner meminta langkah Input BigSeller yang terpisah dihapus. Sesudah setoran dih
 
 - **Batas 0** (Stok Peringatan BigSeller 0 atau kosong, atau batas 0 di Atur) berarti ukuran itu **tidak dibuat lagi**: tidak pernah merah. Barang yang semua ukurannya begitu ada di tab **Tidak dibuat lagi**. Dulu batas 0 dianggap 10.
 - Ukuran yang **sedang diproduksi** tetap **merah** bila stok ditambah yang sedang dibuat masih di bawah batas; kartunya menulis kurangnya, mis. "Perlu PO: L kurang 23". Ukuran yang baru antre potong tetap kuning.
-- Barang yang **masih di penjahit** tetap dihitung **sedang diproduksi** walau lama tidak ada kabar. Kartunya menulis jumlah dan tanggal kabar terakhir, mis. "Masih di penjahit: M 136 · kabar terakhir 12 Sep (PO-2606-005)". Yang belum ke penjahit, menunggu hitung, atau diperbaiki tetap ditulis macet setelah 30 hari.
+- Barang yang **masih di penjahit** tetap dihitung **sedang diproduksi** walau lama tidak ada kabar. Kartunya menulis jumlah dan tanggal kabar terakhir (tugas jahit atau setoran terakhir penjahit yang masih memegang barangnya; tanggal QC tidak dihitung), mis. "Masih di penjahit: M 136 · kabar terakhir 12 Sep (PO-2606-005)". Yang belum ke penjahit, menunggu hitung, atau diperbaiki tetap ditulis macet setelah 30 hari.
 - Barang yang **dibeli dari supplier** (mis. topi) ditandai sekali dari lembar Hubungkan: "Dibeli dari supplier, tidak diproduksi". Yang tipis ditulis **Perlu pesan** dengan tombol **Pesan ke supplier** ke Pembelian produk.
 - Setelah batas di BigSeller diubah, unggah lagi file Rincian Stok supaya batas baru terbaca. Rakitan `20261231-batas-stok-1576h`; server tidak berubah.
 
