@@ -109,12 +109,13 @@ test('an old PO size given to a sewer without a cutting row is in production, no
   assert.deepEqual(json(c, "sjProduksi('p1')").uk.M, { jalan: 30, antre: false });
 });
 
-test('an idle old PO size at the sewer is stuck with its real stage and pieces', () => {
+test('an idle old PO size at the sewer stays in production and the card writes the last news', () => {
   const c = stok(); poLama(c, hariLalu(45));
   const m = ukuran(c, 'M');
-  assert.equal(m.st, 'perlu', 'idle for 45 days: it no longer holds back a new PO');
-  assert.deepEqual(m.m.map(x => [x.po.id, x.pcs, x.tahap]), [['old-po-1', 30, 'di penjahit']], 'not "belum dipotong" with no pieces');
-  assert.match(vm.runInContext("VIEWS.stokjual()", c), /Macet, cek PO:<\/b> M 30 di penjahit sejak tgl:\d{4}-\d{2}-\d{2} \(PO-LAMA\)/);
+  assert.equal(m.st, 'jalan', '1.5.76h (owner): pieces still at the sewer are production, however long they wait');
+  assert.equal(m.m, null);
+  assert.deepEqual(m.lm.map(x => [x.po.id, x.pcs, x.kabar]), [['old-po-1', 30, hariLalu(45)]], 'not "belum dipotong" with no pieces');
+  assert.match(vm.runInContext("VIEWS.stokjual()", c), /<b>Masih di penjahit:<\/b> M 30 · kabar terakhir tgl:\d{4}-\d{2}-\d{2} \(PO-LAMA\)/);
 });
 
 test('once QC is entered the old size is done, and a PO with cutting rows reads exactly as before', () => {
@@ -128,7 +129,9 @@ test('once QC is entered the old size is done, and a PO with cutting rows reads 
   vm.runInContext(`S.state.po=[{id:'new-po-1',noPO:'PO-BARU',status:'aktif',jenis:'stok',produkId:'p1',_belum:['XL'],agg:{ukuran:{M:{potong:30,kirim:20,sisaMaklon:20},L:{potong:10,kirim:10,terima:10,qcOk:10}}}}];
     S.state.kirim=[];S.state.setor=[];S.state.qc=[];S.state.potong=[{poId:'new-po-1',tanggal:'${hariLalu(40)}',ukuran:{M:30,L:10}}];`, c);
   prod = json(c, "sjProduksi('p1')");
-  assert.deepEqual(prod.macet.M.map(x => [x.pcs, x.tahap]), [[30, 'belum ke penjahit, di penjahit']]);
+  assert.deepEqual(prod.macet.M.map(x => [x.pcs, x.tahap]), [[10, 'belum ke penjahit']], 'only the ten never given out are stuck');
+  assert.deepEqual(prod.lama.M.map(x => [x.pcs, x.kabar]), [[20, '']], '1.5.76h: the twenty at the sewer stay in production; no sewing row, so no news date');
+  assert.deepEqual(prod.uk.M, { jalan: 20, antre: false, lama: 20 });
   assert.equal(prod.uk.L, undefined);
   assert.deepEqual(prod.uk.XL, { jalan: 0, antre: true }, 'a size never cut still waits to be cut');
   /* the raw server figures (no projection) give the same base */
