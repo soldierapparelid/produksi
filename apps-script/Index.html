@@ -298,6 +298,7 @@ button.item:hover, a.item:hover { background: var(--surface-2); }
 .sj-sel .sj-n { font-size: 14px; }
 .sj-sel.perlu { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); }
 .sj-sel.jalan { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+.sj-sel.stop { border-style: dashed; background: transparent; color: var(--muted); }
 .sj-perlu { color: var(--bad); }
 /* kiloan tiap rol pada bahan potong: butir bulat dengan titik merah, berjajar dalam kolom sama lebar */
 .kg-blok + .kg-blok { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; }
@@ -476,7 +477,7 @@ table.gaji-grid tfoot td { text-align: right; }
 <div id="app"></div>
 <div id="modal" hidden></div>
 <div id="toast" aria-live="polite"></div>
-<script>window.PK_HOSTED = false; window.PK_DIV = '__PK_DIV__'; window.PK_BUILD = '20261117-tanda-bahan-1576g';</script>
+<script>window.PK_HOSTED = false; window.PK_DIV = '__PK_DIV__'; window.PK_BUILD = '20261231-batas-stok-1576h';</script>
 <script>
 (function () {
 'use strict';
@@ -15608,7 +15609,7 @@ function poHead(po) {
    sekali dengan barang di aplikasi, lalu tiap ukuran diberi warna: aman, stok tipis tetapi sedang diproduksi, atau
    perlu PO ulang. Batas stok tipis mengikuti "Stok Peringatan" BigSeller, bisa diganti per barang.
    Rakitan pertama: stok dan hubungan SKU disimpan di perangkat ini saja (pk_stokjual, pk_stoklink); server tidak berubah. */
-var SJ_UKURAN = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', '3XL', '4XL', '5XL'], SJ_BATAS = 10, SJ_TUNDA = 1200;
+var SJ_UKURAN = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', '3XL', '4XL', '5XL'], SJ_TUNDA = 1200, SJ_BELI = 'beli';   /* 1.5.76h: hubungan ke 'beli' = barang dibeli jadi dari supplier, tidak diproduksi */
 var SJ_TAHAP = { potong: 'belum dipotong', kirim: 'sudah dipotong', maklon: 'di penjahit', cek: 'sedang dihitung', qc: 'menunggu QC', selesai: 'selesai', review: 'perlu diperiksa' };
 function sjBaca(k, fb) { try { var v = LS.get(k); return v ? JSON.parse(v) : fb; } catch (e) { return fb; } }
 /* Hubungan SKU dengan barang ikut server (pengaturan stokJualLink) sejak 1.5.42: yang di server dipakai, kecuali
@@ -15680,6 +15681,8 @@ function sjDariBaris(rows) {
   Object.keys(head).forEach(function (k) { kol[String(head[k]).trim().toLowerCase()] = k; });
   var cSku = kol['nomor sku'], cJudul = kol['judul'], cGbr = kol['tautan gambar'], cTotal = kol['total stok'], cAlok = kol['stok dialokasikan pesanan'], cSedia = kol['stok tersedia seluruh gudang'], cIngat = kol['stok peringatan'];
   if (!cSku || !(cSedia || cTotal)) throw new Error('Kolom "Nomor SKU" atau stok tidak ditemukan. Pakai file "Rincian Stok" hasil ekspor BigSeller.');
+  /* 1.5.76h: batas 0 berarti tidak dibuat lagi, jadi file tanpa kolom ini akan membuat semua barang "tidak dibuat lagi" */
+  if (!cIngat) throw new Error('Kolom "Stok Peringatan" tidak ditemukan. Pakai file "Rincian Stok" hasil ekspor BigSeller.');
   var fam = {}, n = 0;
   rows.slice(1).forEach(function (r) {
     var sku = String(r[cSku] || '').trim(); if (!sku) return;
@@ -15696,7 +15699,10 @@ function sjDariBaris(rows) {
    dan apakah ukuran itu sudah di-PO tetapi belum dipotong. Yang sudah lulus QC dianggap sudah menjadi stok: catatan
    "Input BigSeller" tidak dipakai, karena tidak menentukan selesainya produksi dan sering tidak diisi.
    Ukuran yang SJ_MACET hari tidak bergerak (potong, tugas jahit, setoran, QC, atau target jahit) masuk "macet": tidak
-   menahan Perlu PO, tetapi ditulis supaya PO-nya dicek. Catatan PO tidak diubah. */
+   menahan Perlu PO, tetapi ditulis supaya PO-nya dicek. Catatan PO tidak diubah.
+   1.5.76h (owner): yang masih di penjahit tidak pernah macet. Tetap dihitung sedang diproduksi; kartunya menulis jumlah
+   dan tanggal kabar terakhir (tugas jahit atau setoran terakhir penjahit yang masih memegang barangnya; QC dan target
+   tidak dihitung). */
 var SJ_MACET = 30;
 /* Tanggal gerak terakhir per PO dan ukuran. Target jahit ikut dihitung, supaya jahitan yang belum jatuh tempo tidak macet.
    QC tanpa rincian ukuran memakai ukuran setorannya. Persiapan bahan menggerakkan ukuran yang belum dipotong ('*'). */
@@ -15705,11 +15711,14 @@ function sjGerak() {
   function catat(poId, s, d) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d || ''))) return; var po = out[poId] || (out[poId] = {}); if (!(po[s] >= d)) po[s] = d; }
   function ukuran(r) { var hasil = []; [r.ukuran, r.offlineUkuran, r.rejectUkuran, r.perbaikanUkuran].forEach(function (m) { m = coreParseJSON(m, {}) || {}; Object.keys(m).forEach(function (s) { if (coreNum(m[s]) !== 0 && hasil.indexOf(s) < 0) hasil.push(s); }); }); return hasil; }
   (S.state.setor || []).forEach(function (r) { if (r && r.id) setor[r.id] = r; });
-  [S.state.potong, S.state.kirim, S.state.setor, S.state.qc].forEach(function (list) {
+  [S.state.potong, S.state.kirim, S.state.setor, S.state.qc].forEach(function (list, i) {
     (list || []).forEach(function (r) {
       if (!r || !r.poId || r.status === 'ditolak') return;
-      var uk = ukuran(r); if (!uk.length && r.setorId && setor[r.setorId]) uk = ukuran(setor[r.setorId]);
-      [r.tanggal || String(r.dibuat || '').slice(0, 10), r.target].forEach(function (d) { uk.forEach(function (s) { catat(r.poId, s, d); }); });
+      var uk = ukuran(r), hari = r.tanggal || String(r.dibuat || '').slice(0, 10); if (!uk.length && r.setorId && setor[r.setorId]) uk = ukuran(setor[r.setorId]);
+      [hari, r.target].forEach(function (d) { uk.forEach(function (s) { catat(r.poId, s, d); }); });
+      /* 1.5.76h: kabar terakhir dari penjahit, tanpa target: tugas jahit dan setoran saja, per ukuran ('@M') dan per
+         penjahit ('@M|<id>'). QC tidak dihitung: itu pemeriksaan barang yang sudah kembali, bukan kabar dari penjahit. */
+      if (i === 1 || i === 2) uk.forEach(function (s) { catat(r.poId, '@' + s, hari); if (r.maklonId) catat(r.poId, '@' + s + '|' + r.maklonId, hari); });
     });
   });
   (S.state.rencanaPotong || []).forEach(function (r) { if (r && r.poId && r.status !== 'batal') [r.tanggal, String(r.dibuat || '').slice(0, 10), String(r.diubah || '').slice(0, 10)].forEach(function (d) { catat(r.poId, '*', d); }); });
@@ -15727,8 +15736,15 @@ function sjTahapUkuran(a, antre) {
   if (coreNum(a.diajukan) > 0) t.push('menunggu hitung'); if (coreNum(a.qcPerbaikan) > 0) t.push('diperbaiki');
   return t.join(', ') || 'menunggu hitung atau QC';
 }
+/* 1.5.76h: tanggal kabar terakhir barang yang masih di penjahit. Per penjahit yang masih memegang barang ukuran ini
+   (tugas jahit dikurangi yang sudah dihitung, di-reject, atau sedang diajukan), dari tugas jahit dan setorannya sendiri;
+   bila beberapa penjahit, yang paling lama diam yang ditulis. Tanpa rincian per penjahit dipakai tanggal ukuran itu. */
+function sjKabar(g, s, w) {
+  var m = (w && w.maklon) || {}, tgl = Object.keys(m).filter(function (id) { var x = m[id] || {}; return coreNum(x.kirim) - coreNum(x.diterima) - coreNum(x.reject) - coreNum(x.diajukan) > 0; }).map(function (id) { return g['@' + s + '|' + id]; }).filter(Boolean).sort();
+  return tgl[0] || g['@' + s] || '';
+}
 function sjProduksi(produkId, gerak) {
-  var out = { po: [], uk: {}, kosong: [], macet: {}, jadi: {} }, pr = produkId ? D.produk[produkId] : null; if (!pr) return out;
+  var out = { po: [], uk: {}, kosong: [], macet: {}, jadi: {}, lama: {} }, pr = produkId ? D.produk[produkId] : null; if (!pr) return out;
   gerak = gerak || sjGerak();   /* kosong: PO buatan aplikasi ini yang belum dipotong, ukurannya masih bisa ditambah */
   var nama = String(pr.nama || '').trim().toLowerCase();
   (S.state.po || []).forEach(function (po) {
@@ -15749,7 +15765,16 @@ function sjProduksi(produkId, gerak) {
       /* 1.5.75b: deadline PO yang belum lewat berarti barangnya masih ditunggu: dihitung sedang diproduksi, bukan macet */
       var batasPO = /^\d{4}-\d{2}-\d{2}$/.test(String(po.deadline || '')) ? String(po.deadline) : '';
       var sejak = [g[s] || (antre ? awal : ''), batasPO].filter(Boolean).sort().pop() || '', lama = /^\d{4}-\d{2}-\d{2}$/.test(sejak) ? -selisihHari(sejak) : null;
-      if (lama !== null && lama >= SJ_MACET) { (out.macet[s] || (out.macet[s] = [])).push({ po: po, pcs: jalan, sejak: sejak, tahap: sjTahapUkuran(a, antre && !jalan) }); return; }
+      if (lama !== null && lama >= SJ_MACET) {
+        /* 1.5.76h (owner): "itu masih produksi". Yang di penjahit tetap dihitung; sisanya (tahap lain) tetap macet */
+        var diPenjahit = Math.min(jalan, Math.max(0, coreNum(a.sisaMaklon)));
+        if (diPenjahit > 0) {
+          var ul = out.uk[s] || (out.uk[s] = { jalan: 0, antre: false }); ul.jalan += diPenjahit; ul.lama = (ul.lama || 0) + diPenjahit;
+          (out.lama[s] || (out.lama[s] = [])).push({ po: po, pcs: diPenjahit, kabar: sjKabar(g, s, wu[s]) });
+        }
+        if (!diPenjahit || jalan > diPenjahit) (out.macet[s] || (out.macet[s] = [])).push({ po: po, pcs: jalan - diPenjahit, sejak: sejak, tahap: sjTahapUkuran(diPenjahit ? Object.assign({}, a, { sisaMaklon: 0 }) : a, antre && !jalan) });
+        return;
+      }
       var u = out.uk[s] || (out.uk[s] = { jalan: 0, antre: false }); u.jalan += jalan; if (antre) u.antre = true;
     });
     if (po.asal !== 'lama' && coreParseJSON(po.ukuranAktif, []).length && !Object.keys(au).some(function (s) { return coreNum(au[s].potong) > 0; })) out.kosong.push(po);   /* PO bawaan aplikasi lama: ukurannya terkunci */
@@ -15757,56 +15782,68 @@ function sjProduksi(produkId, gerak) {
   });
   return out;
 }
+/* 1.5.76h: batas 0 (atau kosong) di BigSeller atau di Atur berarti ukuran itu tidak dibuat lagi, jadi tidak pernah merah.
+   Ukuran yang sedang diproduksi tetap merah bila stok ditambah yang sedang dibuat masih di bawah batas; kurangnya ditulis
+   (kurangPcs). Ukuran yang baru antre potong tetap kuning karena jumlahnya belum diketahui. Barang yang dibeli dari
+   supplier (hubungan SJ_BELI) tidak punya PO: yang tipis ditulis Perlu pesan. */
 function sjHitung() {
   var d = sjData(), fam = (d.stok && d.stok.fam) || {}, gerak = sjGerak();
   return Object.keys(fam).map(function (k) {
-    var f = fam[k], l = d.link[k] || {}, pr = l.p ? D.produk[l.p] : null, prod = sjProduksi(pr ? l.p : '', gerak), kelas = 'aman', kurang = 0, tersedia = 0;
+    var f = fam[k], l = d.link[k] || {}, beli = l.p === SJ_BELI, pr = l.p && !beli ? D.produk[l.p] : null, prod = sjProduksi(pr ? l.p : '', gerak), kelas = 'aman', kurang = 0, tersedia = 0;
+    var atur = l.batas !== undefined && l.batas !== null && l.batas !== '';
     var uk = coreSizeOrder(Object.keys(f.u)).map(function (s) {
-      var a = f.u[s] || [0, 0, 0], batas = l.batas !== undefined && l.batas !== null && l.batas !== '' ? coreNum(l.batas) : (a[1] > 0 ? a[1] : SJ_BATAS), p = prod.uk[s] || null, tipis = a[0] <= batas;
+      var a = f.u[s] || [0, 0, 0], batas = Math.max(0, coreNum(atur ? l.batas : a[1])), p = prod.uk[s] || null, tipis = batas > 0 && a[0] <= batas;
+      var dibuat = p ? coreNum(p.jalan) : 0, cukup = !!p && (p.antre || a[0] + dibuat >= batas);
       if (tipis) kurang++; tersedia += Math.max(0, a[0]);
-      return { s: s, stok: a[0], batas: batas, st: !tipis ? 'aman' : (p ? 'jalan' : 'perlu'), p: p, m: prod.macet[s] || null, j: prod.jadi[s] || null };
+      return { s: s, stok: a[0], batas: batas, st: !(batas > 0) ? 'stop' : !tipis ? 'aman' : (cukup ? 'jalan' : 'perlu'), p: p, m: prod.macet[s] || null, lm: prod.lama[s] || null, j: prod.jadi[s] || null, kurangPcs: tipis && p && !cukup ? batas - a[0] - dibuat : 0 };
     });
-    if (uk.some(function (u) { return u.st === 'perlu'; })) kelas = 'perlu'; else if (uk.some(function (u) { return u.st === 'jalan'; })) kelas = 'jalan';
-    return { k: k, f: f, l: l, pr: pr, prod: prod, uk: uk, kelas: kelas, kurang: kurang, tersedia: tersedia };
+    if (uk.some(function (u) { return u.st === 'perlu'; })) kelas = 'perlu'; else if (uk.some(function (u) { return u.st === 'jalan' || (u.st === 'stop' && u.p); })) kelas = 'jalan';
+    else if (uk.length && uk.every(function (u) { return u.st === 'stop'; })) kelas = 'stop';
+    return { k: k, f: f, l: l, pr: pr, beli: beli, prod: prod, uk: uk, kelas: kelas, kurang: kurang, tersedia: tersedia };
   });
 }
 /* Kartu ringkas: nama, butir stok per ukuran, lalu yang harus dilakukan ditulis dengan kata */
 function sjKartu(r) {
   var l = r.l, k = esc(r.k), bagian = r.k.split('-'), warna = bagian.length >= 4 ? bagian[bagian.length - 1] : '';   /* SKU: merek-seri-model-warna */
   function nama(u) { return u.s === '-' ? 'stok' : esc(u.s); }
-  var perlu = r.uk.filter(function (u) { return u.st === 'perlu'; }), antre = r.uk.filter(function (u) { return u.p && u.p.antre && !u.p.jalan; }), jalan = r.uk.filter(function (u) { return u.p && u.p.jalan > 0; }), macet = r.uk.filter(function (u) { return u.m; }), jadi = r.uk.filter(function (u) { return u.j; });
+  var perlu = r.uk.filter(function (u) { return u.st === 'perlu'; }), antre = r.uk.filter(function (u) { return u.p && u.p.antre && !u.p.jalan; }), jalan = r.uk.filter(function (u) { return u.p && u.p.jalan - (u.p.lama || 0) > 0; }), macet = r.uk.filter(function (u) { return u.m; }), jadi = r.uk.filter(function (u) { return u.j; });
+  var lamaUk = r.uk.filter(function (u) { return u.lm; });   /* 1.5.76h: masih di penjahit, lama tidak ada kabar */
+  var stop = r.uk.filter(function (u) { return u.st === 'stop'; });   /* 1.5.76h: batas 0 = tidak dibuat lagi */
   var tambahKe = r.pr && r.prod.kosong.length ? (r.prod.kosong[0].noPO || 'PO') : '';   /* 1.5.75: ada PO barang ini yang belum dipotong: ukuran tipis cukup ditambahkan ke PO itu */
-  var ket = (perlu.length ? '<div class="small sj-perlu"><b>' + (tambahKe ? 'Belum masuk ' + esc(tambahKe) : r.pr ? 'Perlu PO' : 'Stok tipis') + ':</b> ' + perlu.map(nama).join(' · ') + '</div>' : '') +
+  var ket = (perlu.length ? '<div class="small sj-perlu"><b>' + (tambahKe ? 'Belum masuk ' + esc(tambahKe) : r.pr ? 'Perlu PO' : r.beli ? 'Perlu pesan' : 'Stok tipis') + ':</b> ' + perlu.map(function (u) { return nama(u) + (u.kurangPcs > 0 ? ' kurang ' + nf(u.kurangPcs) : ''); }).join(' · ') + '</div>' : '') +
     (antre.length ? '<div class="small muted"><b>Antre potong:</b> ' + antre.map(nama).join(' · ') + '</div>' : '') +
-    (jalan.length ? '<div class="small muted"><b>Sedang diproduksi:</b> ' + jalan.map(function (u) { return nama(u) + ' ' + nf(u.p.jalan); }).join(' · ') + '</div>' : '') +
+    (jalan.length ? '<div class="small muted"><b>Sedang diproduksi:</b> ' + jalan.map(function (u) { return nama(u) + ' ' + nf(u.p.jalan - (u.p.lama || 0)); }).join(' · ') + '</div>' : '') +
+    (lamaUk.length ? '<div class="small muted"><b>Masih di penjahit:</b> ' + lamaUk.map(function (u) { return u.lm.map(function (x) { return nama(u) + ' ' + nf(x.pcs) + (x.kabar ? ' · kabar terakhir ' + tgl(x.kabar) : '') + ' (' + esc(x.po.noPO || 'PO') + ')'; }).join(' · '); }).join(' · ') + '</div>' : '') +
     (jadi.length ? '<div class="small muted"><b>Sudah jadi, cek BigSeller:</b> ' + jadi.map(function (u) { return u.j.map(function (x) { return nama(u) + ' ' + nf(x.pcs) + ' (' + esc(x.po.noPO || 'PO') + ')'; }).join(' · '); }).join(' · ') + '</div>' : '') +
     (macet.length ? '<div class="small warn"><b>Macet, cek PO:</b> ' + macet.map(function (u) { return u.m.map(function (x) { return nama(u) + (x.pcs > 0 ? ' ' + nf(x.pcs) : '') + ' ' + x.tahap + ' sejak ' + tgl(x.sejak) + ' (' + esc(x.po.noPO || 'PO') + ')'; }).join(' · '); }).join(' · ') + '<br><span class="xs muted">Masih dikerjakan? Perpanjang deadline PO-nya, nanti tidak dihitung macet.</span></div>' : '') +
-    (!perlu.length && !antre.length && !jalan.length && !macet.length && !jadi.length ? '<div class="small muted">Stok aman</div>' : '');
+    (stop.length ? '<div class="small muted">' + (stop.length === r.uk.length ? '<b>Tidak dibuat lagi</b> (batas stok 0 di ' + (l.batas !== undefined && l.batas !== null && l.batas !== '' ? 'Atur' : 'BigSeller') + ')' : '<b>Tidak dibuat lagi:</b> ' + stop.map(nama).join(' · ') + ' (batas 0)') + '</div>' : '') +
+    (!perlu.length && !antre.length && !jalan.length && !lamaUk.length && !macet.length && !jadi.length && !stop.length ? '<div class="small muted">Stok aman</div>' : '');
   var tombol = l.sembunyi ? '<button class="btn sm" data-a="sjSembunyi" data-k="' + k + '">Tampilkan lagi</button>' :
+    r.beli ? (perlu.length ? '<button class="btn sm pri" data-a="commerceGo" data-m="pembelian">' + ic('plus', 's') + 'Pesan ke supplier</button>' : '') + '<button class="btn sm ghost" data-a="sjAtur" data-k="' + k + '">Atur</button>' :
     !r.pr ? '<button class="btn sm pri" data-a="sjHubung" data-k="' + k + '">Hubungkan</button><button class="btn sm ghost" data-a="sjSembunyi" data-k="' + k + '">Sembunyikan</button>' :
     (!perlu.length ? '' : r.prod.kosong.length ? '<button class="btn sm pri" data-a="sjTambah" data-k="' + k + '" data-id="' + esc(r.prod.kosong[0].id) + '">' + ic('plus', 's') + 'Tambah ' + perlu.map(nama).join(', ') + ' ke ' + esc(r.prod.kosong[0].noPO || 'PO') + '</button>' :
       '<button class="btn sm pri" data-a="sjPO" data-k="' + k + '">' + ic('plus', 's') + 'Buat PO</button>') +
     r.prod.po.slice(0, 2).map(function (po) { return '<button class="btn sm ghost" data-a="poOpen" data-id="' + esc(po.id) + '" title="' + esc(SJ_TAHAP[poWarna(po)] || '') + '">' + esc(po.noPO || 'PO') + '</button>'; }).join('') +
     '<button class="btn sm ghost" data-a="sjAtur" data-k="' + k + '">Atur</button>';
   return '<div class="po sj-kartu"><div class="row top"><span class="thumb' + (r.f.g ? ' sj-gbr" style="background-image:url(&quot;' + esc(r.f.g) + '&quot;)' : '') + '">' + (r.f.g ? '' : esc(inisial(r.pr ? r.pr.nama : r.f.j))) + '</span>' +
-    '<div class="grow col gap-s sj-judul"><div class="name">' + esc(r.pr ? r.pr.nama : (r.f.j || r.k)) + '</div><div class="xs muted">' + k + (r.pr ? (r.pr.series ? ' · ' + esc(r.pr.series) : '') : (warna ? ' · warna ' + esc(warna) : '')) + (l.laku ? ' · lagi laku' : '') + '</div></div></div>' +
-    '<div class="sj-uk">' + r.uk.map(function (u) { return '<span class="sj-sel ' + (u.p ? 'jalan' : u.st) + '"><b>' + (u.s === '-' ? 'Stok' : esc(u.s)) + '</b><span class="sj-n">' + nf(u.stok) + '</span></span>'; }).join('') + '</div>' + ket +
+    '<div class="grow col gap-s sj-judul"><div class="name">' + esc(r.pr ? r.pr.nama : (r.f.j || r.k)) + '</div><div class="xs muted">' + k + (r.pr ? (r.pr.series ? ' · ' + esc(r.pr.series) : '') : (warna ? ' · warna ' + esc(warna) : '')) + (r.beli ? ' · dibeli dari supplier' : '') + (l.laku ? ' · lagi laku' : '') + '</div></div></div>' +
+    '<div class="sj-uk">' + r.uk.map(function (u) { return '<span class="sj-sel ' + (u.st === 'perlu' ? 'perlu' : u.p ? 'jalan' : u.st) + '"><b>' + (u.s === '-' ? 'Stok' : esc(u.s)) + '</b><span class="sj-n">' + nf(u.stok) + '</span></span>'; }).join('') + '</div>' + ket +
     '<div class="row wrap gap-s">' + tombol + '</div></div>';
 }
 VIEWS.stokjual = function () {
   var d = sjData(), sub = S.sub.sj || 'perlu';
   /* hubungan yang baru ada di perangkat ini (dibuat sebelum 1.5.42, atau kiriman terakhir gagal) dikirim ke server */
   if (typeof isAdmin === 'function' && isAdmin() && (d.kotor || (!d.srv && Object.keys(d.link).length))) { d.kotor = true; sjKirim(); }
-  var kepala = '<div class="head"><div class="grow"><h1>Stok &amp; PO ulang</h1><div class="sub">Stok BigSeller dicocokkan dengan PO yang jalan. Merah: perlu PO. Kuning: ukuran itu sudah di-PO atau sedang diproduksi (dipotong, di penjahit, menunggu hitung, atau diperbaiki). Yang sudah dihitung tetapi QC-nya belum dicatat ditulis Sudah jadi, cek BigSeller. Produksi yang ' + SJ_MACET + ' hari tidak bergerak dan deadline PO-nya sudah lewat ditulis macet. Keduanya tidak menahan Perlu PO.</div></div>' +
+  var kepala = '<div class="head"><div class="grow"><h1>Stok &amp; PO ulang</h1><div class="sub">Stok BigSeller dicocokkan dengan PO yang jalan. Merah: perlu PO. Kuning: ukuran itu sudah di-PO atau sedang diproduksi (dipotong, di penjahit, menunggu hitung, atau diperbaiki). Yang sudah dihitung tetapi QC-nya belum dicatat ditulis Sudah jadi, cek BigSeller. Produksi yang ' + SJ_MACET + ' hari tidak bergerak dan deadline PO-nya sudah lewat ditulis macet. Keduanya tidak menahan Perlu PO. Yang masih di penjahit tetap dihitung sedang diproduksi walau lama tidak ada kabar; tanggal kabar terakhirnya ditulis. Yang sedang diproduksi tetap merah bila stok ditambah yang sedang dibuat masih di bawah batas. Batas 0 di BigSeller berarti tidak dibuat lagi.</div></div>' +
     '<label class="btn pri">' + ic('up') + (d.stok ? 'Perbarui stok' : 'Unggah stok BigSeller') + '<input type="file" accept=".xlsx" data-c="sjFile" hidden></label></div>';
   if (!d.stok) return kepala + '<div class="card">' + emptyBox('Belum ada data stok. Di BigSeller buka Pergudangan > Rincian Stok > Impor & Ekspor, ekspor ke Excel, lalu unggah file .xlsx itu di sini.') + '</div>';
-  var rows = sjHitung(), n = { perlu: 0, jalan: 0, aman: 0, lepas: 0, sembunyi: 0 };
-  rows.forEach(function (r) { if (r.l.sembunyi) { n.sembunyi++; return; } n[r.kelas]++; if (!r.pr) n.lepas++; });
-  var urutKelas = { perlu: 0, jalan: 1, aman: 2 };
+  var rows = sjHitung(), n = { perlu: 0, jalan: 0, aman: 0, stop: 0, lepas: 0, sembunyi: 0 };
+  rows.forEach(function (r) { if (r.l.sembunyi) { n.sembunyi++; return; } n[r.kelas]++; if (!r.pr && !r.beli) n.lepas++; });
+  var urutKelas = { perlu: 0, jalan: 1, aman: 2, stop: 3 };
   S.listFn = function () {
     var list = rows.filter(function (r) {
       if (sub === 'sembunyi' ? !r.l.sembunyi : r.l.sembunyi) return false;
-      if (sub === 'lepas' ? r.pr : (sub !== 'semua' && sub !== 'sembunyi' && r.kelas !== sub)) return false;
+      if (sub === 'lepas' ? (r.pr || r.beli) : (sub !== 'semua' && sub !== 'sembunyi' && r.kelas !== sub)) return false;
       return cocok(S.f.q, [r.k, r.f.j, r.pr ? r.pr.nama : '', r.pr ? r.pr.series : '']);
     }).sort(function (a, b) {
       if (a.kelas !== b.kelas) return urutKelas[a.kelas] - urutKelas[b.kelas];
@@ -15818,7 +15855,7 @@ VIEWS.stokjual = function () {
     return '<div class="grid g-cards">' + list.slice(0, 90).map(sjKartu).join('') + '</div>' + (list.length > 90 ? '<p class="xs muted">Menampilkan 90 dari ' + nf(list.length) + '. Pakai kotak cari untuk yang lain.</p>' : '');
   };
   return kepala + '<div class="xs muted">Stok BigSeller ' + esc(lalu(d.stok.at) || '') + ' · ' + nf(rows.length) + ' barang · stok tersimpan di perangkat ini · hubungan barang ' + (d.kotor ? 'sedang dikirim ke server' : d.srv ? 'tersimpan di server' : 'di perangkat ini') + '</div>' +
-    '<div class="tools">' + seg('sj', [['perlu', 'Perlu PO ' + nf(n.perlu)], ['jalan', 'Diproduksi ' + nf(n.jalan)], ['aman', 'Aman ' + nf(n.aman)], ['lepas', 'Belum dihubungkan ' + nf(n.lepas)], ['semua', 'Semua']].concat(n.sembunyi ? [['sembunyi', 'Disembunyikan ' + nf(n.sembunyi)]] : []), sub) +
+    '<div class="tools">' + seg('sj', [['perlu', 'Perlu PO ' + nf(n.perlu)], ['jalan', 'Diproduksi ' + nf(n.jalan)], ['aman', 'Aman ' + nf(n.aman)]].concat(n.stop ? [['stop', 'Tidak dibuat lagi ' + nf(n.stop)]] : [], [['lepas', 'Belum dihubungkan ' + nf(n.lepas)], ['semua', 'Semua']], n.sembunyi ? [['sembunyi', 'Disembunyikan ' + nf(n.sembunyi)]] : []), sub) +
     searchBox('q', 'Cari barang atau kode SKU') + '</div><div id="list">' + S.listFn() + '</div>';
 };
 C.sjFile = function (el) {
@@ -15854,7 +15891,7 @@ A.sjHubung = function (el) {
   S.pick = { title: 'Barang untuk ' + k, q: '', empty: 'Tidak ada produk yang cocok.', kind: 'produk', list: prods, cb: function (id) { var l = d.link[k] || (d.link[k] = {}); l.p = id; sjSimpan('link'); render(); toast('Terhubung ke ' + ((D.produk[id] || {}).nama || 'barang') + '.'); } };
   openSheet(function () {
     return sheetHtml(S.pick.title, sjKepala(k, f) + '<label class="search">' + ic('search', 's') + '<input type="search" data-pickq value="" placeholder="Cari produk" autocomplete="off"></label>' +
-      '<button class="btn" data-a="sjBarangBaru" data-k="' + esc(k) + '">' + ic('plus') + 'Belum ada di aplikasi: buat barang baru</button><div class="card flush"><div class="list" id="pick-list">' + pickList() + '</div></div>');
+      '<button class="btn" data-a="sjBarangBaru" data-k="' + esc(k) + '">' + ic('plus') + 'Belum ada di aplikasi: buat barang baru</button><button class="btn" data-a="sjBeli" data-k="' + esc(k) + '">Dibeli dari supplier, tidak diproduksi</button><div class="card flush"><div class="list" id="pick-list">' + pickList() + '</div></div>');
   });
 };
 /* Barang BigSeller yang belum ada di daftar Produk: dibuat dengan nama pendek pilihan owner, lalu langsung dihubungkan */
@@ -15878,6 +15915,12 @@ A.sjBarangSave = function (el) {
     f._sjBusy = false; if (!rec || !rec.id) return;
     var l = d.link[v.k] || (d.link[v.k] = {}); l.p = rec.id; sjSimpan('link'); dropForm(f); render(); toast('Barang dibuat dan terhubung.');
   }).catch(function (e) { f._sjBusy = false; quiet(e); });
+};
+/* 1.5.76h: barang yang dibeli jadi dari supplier (mis. topi) ditandai sekali; yang tipis lalu ditulis Perlu pesan,
+   dengan tombol ke Pembelian produk. Lepas hubungan di Atur menghapus tandanya. */
+A.sjBeli = function (el) {
+  var k = el.getAttribute('data-k'), d = sjData(), l = d.link[k] || (d.link[k] = {});
+  l.p = SJ_BELI; sjSimpan('link'); closeSheet(); render(); toast('Ditandai: dibeli dari supplier.');
 };
 A.sjPO = function (el) {
   var k = el.getAttribute('data-k'), l = sjData().link[k] || {}; if (!l.p || !D.produk[l.p]) return toast('Hubungkan dulu ke barangnya.', true);
@@ -15905,11 +15948,11 @@ A.sjAtur = function (el) {
   var k = el.getAttribute('data-k'), d = sjData(), l = d.link[k] || {}, f = ((d.stok || {}).fam || {})[k] || {}, pr = l.p ? D.produk[l.p] : null;
   var baris = sjHitung().filter(function (x) { return x.k === k; })[0], batasKini = baris ? baris.uk.map(function (u) { return (u.s === '-' ? 'stok' : esc(u.s)) + ' ' + nf(u.batas); }).join(' · ') : '';
   openSheet(function () {
-    return sheetHtml('Atur ' + k, '<div class="col" data-form="sjAtur">' + hid('k', k) + '<div class="note">' + esc(pr ? pr.nama : (f.j || k)) + '</div>' + (batasKini ? '<div class="xs muted">Batas sekarang: ' + batasKini + '</div>' : '') +
-      fNum('Batas stok tipis per ukuran', 'batas', l.batas === undefined || l.batas === null ? '' : l.batas, 'step="1"', 'Kosongkan untuk mengikuti "Stok Peringatan" di BigSeller (bila kosong juga di sana: ' + SJ_BATAS + ' pcs).') +
+    return sheetHtml('Atur ' + k, '<div class="col" data-form="sjAtur">' + hid('k', k) + '<div class="note">' + esc(pr ? pr.nama : (f.j || k)) + (l.p === SJ_BELI ? ' · dibeli dari supplier' : '') + '</div>' + (batasKini ? '<div class="xs muted">Batas sekarang: ' + batasKini + '</div>' : '') +
+      fNum('Batas stok tipis per ukuran', 'batas', l.batas === undefined || l.batas === null ? '' : l.batas, 'step="1"', 'Kosongkan untuk mengikuti "Stok Peringatan" di BigSeller. Batas 0 berarti ukuran itu tidak dibuat lagi.') +
       '<label class="check"><input type="checkbox" name="laku"' + (l.laku ? ' checked' : '') + '><span>Lagi laku: tampil paling atas</span></label>' +
       '<label class="check"><input type="checkbox" name="sembunyi"' + (l.sembunyi ? ' checked' : '') + '><span>Sembunyikan: barang ini tidak diproduksi lagi</span></label>' +
-      (pr ? '<div class="row wrap gap-s"><button type="button" class="btn sm" data-a="sjHubung" data-k="' + esc(k) + '">Ganti barang</button><button type="button" class="btn ghost sm" data-a="sjLepas" data-k="' + esc(k) + '">Lepas hubungan</button></div>' : '') + '</div>', footSave('sjAturSave'));
+      (pr || l.p === SJ_BELI ? '<div class="row wrap gap-s"><button type="button" class="btn sm" data-a="sjHubung" data-k="' + esc(k) + '">Ganti barang</button><button type="button" class="btn ghost sm" data-a="sjLepas" data-k="' + esc(k) + '">Lepas hubungan</button></div>' : '') + '</div>', footSave('sjAturSave'));
   });
 };
 A.sjAturSave = function () {

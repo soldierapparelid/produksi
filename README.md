@@ -16,6 +16,14 @@ Owner meminta langkah Input BigSeller yang terpisah dihapus. Sesudah setoran dih
 - Versi **1.5.76**, rakitan `20261104-ok-bigseller-1576`, dari `main` `02c62b2` (1.5.75b). Build, pemeriksaan hasil build, dan **1.718 tes lulus**.
 - Server terpasang pada deployment yang sama, **Versi 91**, **4 November 2026 pukul 20.14 WIB**; server menjawab `appVersion: 1.5.76`. Tampilan lewat [PR #110](https://github.com/soldierapparelid/produksi/pull/110), `main` `650b422`. Upah 567 baris dan HPP 201 baris: 0 beda sebelum/sesudah pasang.
 
+## Pembaruan tampilan 1.5.76h — Stok & PO ulang: batas 0, kurang produksi, barang beli
+
+- **Batas 0** (Stok Peringatan BigSeller 0 atau kosong, atau batas 0 di Atur) berarti ukuran itu **tidak dibuat lagi**: tidak pernah merah. Barang yang semua ukurannya begitu ada di tab **Tidak dibuat lagi**. Dulu batas 0 dianggap 10.
+- Ukuran yang **sedang diproduksi** tetap **merah** bila stok ditambah yang sedang dibuat masih di bawah batas; kartunya menulis kurangnya, mis. "Perlu PO: L kurang 23". Ukuran yang baru antre potong tetap kuning.
+- Barang yang **masih di penjahit** tetap dihitung **sedang diproduksi** walau lama tidak ada kabar. Kartunya menulis jumlah dan tanggal kabar terakhir (tugas jahit atau setoran terakhir penjahit yang masih memegang barangnya; tanggal QC tidak dihitung), mis. "Masih di penjahit: M 136 · kabar terakhir 12 Sep (PO-2606-005)". Yang belum ke penjahit, menunggu hitung, atau diperbaiki tetap ditulis macet setelah 30 hari.
+- Barang yang **dibeli dari supplier** (mis. topi) ditandai sekali dari lembar Hubungkan: "Dibeli dari supplier, tidak diproduksi". Yang tipis ditulis **Perlu pesan** dengan tombol **Pesan ke supplier** ke Pembelian produk.
+- Setelah batas di BigSeller diubah, unggah lagi file Rincian Stok supaya batas baru terbaca. Rakitan `20261231-batas-stok-1576h`; server tidak berubah.
+
 ## Pembaruan tampilan 1.5.76g — Tanda bahan siap di kartu PO
 
 - Kartu PO yang masih harus dipotong kini bertanda **Bahan siap** (hijau) bila owner sudah menyiapkan bahan, **Bahan ada · lanjut potong** untuk potong lanjutan, dan tetap **Menunggu bahan** bila belum. Judul bagian Harus dipotong menulis jumlah keduanya. Rakitan `20261117-tanda-bahan-1576g`; server tidak berubah.
