@@ -296,6 +296,20 @@ test('1.5.76h: fresh and long-waiting pieces at tailors are written apart and bo
   const m=ukuranM(c);assert.equal(m.p.jalan,40);assert.equal(m.p.lama,30);assert.equal(m.st,'jalan');assert.equal(m.m,null);
   assert.match(run(c,'VIEWS.stokjual()'),new RegExp('<b>Sedang diproduksi:</b> M 10</div><div class="small muted"><b>Masih di penjahit:</b> M 30 · kabar terakhir tgl:'+c.lama+' \\(PO-2\\)</div>'));
 });
+test('1.5.76h: the last news comes from the tailor still holding the pieces, never from QC or another tailor',()=>{
+  const c=ui();waktu(c);seed(c);c.k=hariLalu(90);c.s=hariLalu(60);c.q=hariLalu(40);c.s2=hariLalu(35);
+  /* one tailor: the QC of the sixty already back is not news about the forty still out */
+  run(c,"S.state.po[0].agg.ukuran.M={potong:100,kirim:100,terima:60,qcOk:60,sisaMaklon:40};S.state.po[0].workflow={ukuran:{M:{maklon:{w1:{kirim:100,diterima:60,reject:0,diajukan:0}}}}};S.state.potong=[];S.state.kirim=[{poId:'po1',maklonId:'w1',tanggal:k,ukuran:{M:100}}];S.state.setor=[{id:'ss1',poId:'po1',maklonId:'w1',tanggal:s,status:'diterima',ukuran:{M:60}}];S.state.qc=[{poId:'po1',setorId:'ss1',maklonId:'w1',tanggal:q,ukuran:{M:60}}]");
+  let m=ukuranM(c);assert.equal(m.m,null);assert.deepEqual(m.lm.map(x=>[x.pcs,x.kabar]),[[40,c.s]],'the QC date is not news from the tailor');
+  run(c,"delete S.state.po[0].workflow");assert.equal(ukuranM(c).lm[0].kabar,c.s,'without per-tailor detail the size date is used, still without QC');
+  /* two tailors: the one who returned everything does not hide how long the other has been silent */
+  run(c,"S.state.po[0].agg.ukuran.M={potong:100,kirim:100,terima:50,qcOk:50,sisaMaklon:50};S.state.po[0].workflow={ukuran:{M:{maklon:{w1:{kirim:50,diterima:0,reject:0,diajukan:0},w2:{kirim:50,diterima:50,reject:0,diajukan:0}}}}};S.state.kirim=[{poId:'po1',maklonId:'w1',tanggal:k,ukuran:{M:50}},{poId:'po1',maklonId:'w2',tanggal:k,ukuran:{M:50}}];S.state.setor=[{id:'ss2',poId:'po1',maklonId:'w2',tanggal:s2,status:'diterima',ukuran:{M:50}}];S.state.qc=[]");
+  m=ukuranM(c);assert.deepEqual(m.lm.map(x=>[x.pcs,x.kabar]),[[50,c.k]],'the silent tailor sets the date');
+  /* both still hold pieces: the one silent longest is written */
+  run(c,"S.state.po[0].workflow.ukuran.M.maklon.w2.diterima=20;S.state.po[0].agg.ukuran.M={potong:100,kirim:100,terima:20,qcOk:20,sisaMaklon:80};S.state.setor[0].ukuran={M:20}");
+  m=ukuranM(c);assert.deepEqual(m.lm.map(x=>[x.pcs,x.kabar]),[[80,c.k]]);
+  assert.match(run(c,'VIEWS.stokjual()'),new RegExp('<b>Masih di penjahit:</b> M 80 · kabar terakhir tgl:'+c.k+' \\(PO-1\\)'));
+});
 test('a size not cut yet is dated by the latest PO edit or cloth preparation, so adding it to a PO does not leave it stuck',()=>{
   const c=ui();waktu(c);seed(c);c.lama=hariLalu(40);c.baru=hariLalu(1);
   run(c,"S.state.po[0]._belum=['XL'];S.state.po[0].dibuat=lama+'T08:00:00.000Z';S.state.potong=[{poId:'po1',tanggal:lama,ukuran:{M:30}}]");

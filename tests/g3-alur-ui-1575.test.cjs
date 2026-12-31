@@ -118,6 +118,20 @@ test('an idle old PO size at the sewer stays in production and the card writes t
   assert.match(vm.runInContext("VIEWS.stokjual()", c), /<b>Masih di penjahit:<\/b> M 30 · kabar terakhir tgl:\d{4}-\d{2}-\d{2} \(PO-LAMA\)/);
 });
 
+test('1.5.76h: with the real workflow, the last news is from the sewer still holding the pieces, not QC or another sewer', () => {
+  const c = stok(); c.TK = hariLalu(90); c.TS = hariLalu(60); c.TQ = hariLalu(40);
+  vm.runInContext(`
+    var po={id:'old-po-2',noPO:'PO-DUA',status:'aktif',jenis:'stok',produkId:'p1',asal:'lama',ukuran:{M:60}};
+    var kirim=[{id:'send-a',poId:'old-po-2',maklonId:'w1',tanggal:TK,ukuran:'{"M":30}',total:30},{id:'send-b',poId:'old-po-2',maklonId:'w2',tanggal:TK,ukuran:'{"M":30}',total:30}];
+    var setor=[{id:'cnt-b',poId:'old-po-2',maklonId:'w2',status:'diterima',tanggal:TS,ukuran:'{"M":30}',total:30}];
+    var qc=[{id:'qc-b',poId:'old-po-2',maklonId:'w2',setorId:'cnt-b',tanggal:TQ,ukuran:'{"M":30}',total:30,workflowVersion:2}];
+    po.workflow=coreWorkflow([po],[],kirim,setor,qc,[],{})['old-po-2'];
+    S.state.po=[po];S.state.kirim=kirim;S.state.setor=setor;S.state.qc=qc;D.po={'old-po-2':po};`, c);
+  const m = ukuran(c, 'M');
+  assert.equal(m.st, 'jalan'); assert.equal(m.m, null);
+  assert.deepEqual(m.lm.map(x => [x.po.id, x.pcs, x.kabar]), [['old-po-2', 30, hariLalu(90)]], 'w1 has said nothing since the job; w2 returning all and its QC are not news about w1');
+});
+
 test('once QC is entered the old size is done, and a PO with cutting rows reads exactly as before', () => {
   const c = stok(); poLama(c, hariLalu(3));
   vm.runInContext(`var qc=[{id:'old-qc-001',poId:'old-po-1',maklonId:'w1',setorId:'old-cnt-01',tanggal:TGL,ukuran:'{"L":20}',total:20,workflowVersion:2}];
