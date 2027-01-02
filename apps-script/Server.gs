@@ -35,6 +35,9 @@ var PK_CACHE_TTL_ = 21600;
 var PK_CACHE_ACCOUNT_TTL_ = 1800;
 var PK_CACHE_POTONG_ = 80000;
 var PK_CELL_MAX_ = 49000;
+/* Tabel berisi isi foto tidak pernah disimpan di cache baris: satu tabel foto bisa melewati batas 40 bagian.
+   Foto yang sudah diminta tetap disimpan satu per satu lewat imgGet/imgPut. */
+var PK_TANPA_CACHE_BARIS_ = { Gambar: true, CommerceFoto: true };
 function pkSchema_() { return APP_VERSION + ':' + coreHash(JSON.stringify(SCHEMA) + '|' + JSON.stringify(TYPES)); }
 /* Code-only releases keep the same physical columns. Retain versioned row
    caches, but do not inspect every sheet header just to verify a PIN after a
@@ -74,7 +77,7 @@ function pkStore_() {
   }
   function dariCache(names) {
     var c = lemari(); if (!c) return;
-    names = names.filter(function (n) { return SCHEMA[n] && !cache[n] && !cacheMiss[n] && n !== 'Gambar'; });
+    names = names.filter(function (n) { return SCHEMA[n] && !cache[n] && !cacheMiss[n] && !PK_TANPA_CACHE_BARIS_[n]; });
     if (!names.length) return;
     try {
       var kunci = {}; names.forEach(function (n) { kunci[n] = kunciCache(n, versiTab(n)); });
@@ -97,7 +100,7 @@ function pkStore_() {
     } catch (e) {}
   }
   function keCache(name, rows, v, readFill) {
-    var c = lemari(); if (!c || name === 'Gambar') return;
+    var c = lemari(); if (!c || PK_TANPA_CACHE_BARIS_[name]) return;
     try {
       var teks = JSON.stringify(rows); var m = Math.ceil(teks.length / PK_CACHE_POTONG_) || 1; if (m > 40) return;
       /* A cold state reads many small tables. Publish those optional read-cache
