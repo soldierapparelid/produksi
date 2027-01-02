@@ -490,7 +490,7 @@ table.gaji-grid tfoot td { text-align: right; }
 <div id="app"></div>
 <div id="modal" hidden></div>
 <div id="toast" aria-live="polite"></div>
-<script>window.PK_HOSTED = true; window.PK_BUILD = '20270102-foto-warna-1577';</script>
+<script>window.PK_HOSTED = true; window.PK_BUILD = '20270102-ganti-foto-1577b';</script>
 <script>
 (function () {
 'use strict';
@@ -9685,51 +9685,90 @@ function muatGambarTersimpan() {
 /* foto produk pembelian memakai simpanan yang sama, dengan awalan ini, dan diambil lewat getCommerceImages */
 var IMG_TOKO = 'cm.';
 var tokoTimer = null;
-function ambilFotoToko(ids) {
+/* 1.5.77b: antrean berisi pasangan gambar + versi yang belum tampil. Satu permintaan memuat paling banyak satu versi
+   per gambar (jawaban server berkunci id); versi lain gambar yang sama ikut giliran berikutnya. Tiap pasangan hanya
+   diminta sekali, jadi dua versi gambar yang sama di layar (mis. lembar lama di bawah dan lembar baru di atas) tidak
+   membuat permintaan berulang tanpa henti. */
+function fotoAntrean(pairs, maks) {
+  var batch = [], ada = {};
+  pairs.forEach(function (x) { if (batch.length < maks && !ada[x.id] && !S.imgWait[x.id + x.ver]) { ada[x.id] = 1; batch.push(x); } });
+  batch.forEach(function (x) { S.imgWait[x.id + x.ver] = 1; });
+  return batch;
+}
+/* foto: simpanan per versi. Dipakai pemuat gambar dan semua jalur lain yang mengambil atau menyimpan foto (cetak
+   potong, gambar untuk supplier, simpan produk/warna); jangan menulis S.img langsung.
+   S.img[id] (dan simpanan di perangkat) memegang satu versi per gambar: versi yang paling baru digambar di layar.
+   Foto versi lain yang sudah diambil disimpan di fotoLain (hanya di memori), supaya tiap versi yang tampil tetap
+   berfoto. Server menjawab versi lama dengan foto juga (foto lama dari cache atau foto terkini), jadi jawaban untuk
+   versi lama tidak boleh menggeser versi terbaru; jawaban kosong juga tidak menghapus foto versi lain. */
+var fotoLain = {}, fotoTerbaru = {}, fotoPutaran = 0;
+function fotoData(id, ver) {
+  var c = S.img[id];
+  return c && c.ver === ver && c.data ? c.data : (fotoLain[id + '|' + ver] || '');
+}
+function fotoSimpan(id, ver, d) {
+  var c = S.img[id];
+  if (!d) { delete fotoLain[id + '|' + ver]; if (c && c.data && c.ver !== ver) return; S.img[id] = { ver: ver, data: '' }; return; }
+  if (c && c.data && c.ver !== ver && fotoTerbaru[id] === c.ver) { fotoLain[id + '|' + ver] = d; return; }
+  fotoGanti(id, ver, d);
+}
+function fotoGanti(id, ver, d) {
+  var c = S.img[id];
+  if (c && c.data && c.ver !== ver) fotoLain[id + '|' + c.ver] = c.data;
+  delete fotoLain[id + '|' + ver];
+  S.img[id] = { ver: ver, data: d };
+  Idb.put('img', id, ver + '|' + d);
+}
+/* foto yang pasti versi terkini, mis. baru saja disimpan dari perangkat ini */
+function fotoPasti(id, ver, d) { fotoTerbaru[id] = ver; fotoGanti(id, ver, d); }
+function ambilFotoToko(pairs) {
   clearTimeout(tokoTimer);
   tokoTimer = setTimeout(function () {
-    var batch = ids.slice(0, 12), vers = {}, token = S.token;
-    batch.forEach(function (id) { var el = $('[data-img="' + id + '"]'); vers[id] = el ? el.getAttribute('data-ver') : ''; S.imgWait[id + vers[id]] = 1; });
-    var minta = batch.filter(function (id) { return vers[id]; }).map(function (id) { return { id: id.slice(IMG_TOKO.length), rev: vers[id] }; });
+    var batch = fotoAntrean(pairs, 12), token = S.token;
+    var minta = batch.filter(function (x) { return x.ver; }).map(function (x) { return { id: x.id.slice(IMG_TOKO.length), rev: x.ver }; });
     if (!minta.length || !token) return;
     Api.call('getCommerceImages', { token: token, workflowVersion: 2, items: minta }).then(function (res) {
       if (S.token !== token) return;
       var g = (res && res.images) || {};
-      batch.forEach(function (id) {
-        var d = g[id.slice(IMG_TOKO.length)] || '';
-        S.img[id] = { ver: vers[id], data: d };
-        if (d) Idb.put('img', id, vers[id] + '|' + d);
-      });
+      batch.forEach(function (x) { fotoSimpan(x.id, x.ver, g[x.id.slice(IMG_TOKO.length)] || ''); });
       hydrateImages();
     }, function (e) {
       /* sambungan putus: dicoba lagi saat layar digambar ulang; penolakan dari server tidak diulang-ulang */
-      if (e && e.net) batch.forEach(function (id) { delete S.imgWait[id + vers[id]]; });
+      if (e && e.net) batch.forEach(function (x) { delete S.imgWait[x.id + x.ver]; });
     });
   }, 150);
 }
 function hydrateImages() {
   if (!imgSiap) return;
-  var need = [], toko = [];
+  var need = [], toko = [], ada = {}, putaran = ++fotoPutaran, baru = {};
   $$('[data-img]').forEach(function (el) {
     var id = el.getAttribute('data-img'), ver = el.getAttribute('data-ver');
-    var c = S.img[id];
-    if (c && c.ver === ver && c.data) { el.style.backgroundImage = 'url("' + c.data + '")'; el.classList.add('has'); }
-    else if (!S.imgWait[id + ver]) { var daftar = id.indexOf(IMG_TOKO) === 0 ? toko : need; if (daftar.indexOf(id) < 0) daftar.push(id); }
+    /* elemen yang baru digambar membawa data terkini: versi terbaru diambil dari elemen yang pertama kali terlihat
+       pada putaran ini; elemen lama yang masih tertinggal di layar tidak memundurkannya */
+    if (!el._fotoPutaran) el._fotoPutaran = putaran;
+    if (el._fotoPutaran === putaran && !baru[id]) baru[id] = ver;
+    var d = fotoData(id, ver);
+    if (d) { el.style.backgroundImage = 'url("' + d + '")'; el.classList.add('has'); }
+    else if (!S.imgWait[id + ver] && !ada[id + '|' + ver]) { ada[id + '|' + ver] = 1; (id.indexOf(IMG_TOKO) === 0 ? toko : need).push({ id: id, ver: ver }); }
   });
+  for (var bid in baru) {
+    fotoTerbaru[bid] = baru[bid];
+    /* versi terbaru yang fotonya baru ada di fotoLain (diambil cetak potong, gambar supplier, atau simpanan yang sudah
+       tersusul) dipindahkan ke S.img dan perangkat, supaya simpanan di perangkat mengikuti versi yang terakhir tampil */
+    var lain = fotoLain[bid + '|' + baru[bid]], kini = S.img[bid];
+    if (lain && (!kini || kini.ver !== baru[bid])) fotoGanti(bid, baru[bid], lain);
+  }
   if (toko.length && S.token) ambilFotoToko(toko);
   if (!need.length || !S.token) return;
   clearTimeout(imgTimer);
   imgTimer = setTimeout(function () {
-    var batch = need.slice(0, 30); var vers = {};
-    batch.forEach(function (id) { var el = $('[data-img="' + id + '"]'); vers[id] = el ? el.getAttribute('data-ver') : ''; S.imgWait[id + vers[id]] = 1; });
-    Api.call('getGambar', { token: S.token, ids: batch }).then(function (res) {
+    var batch = fotoAntrean(need, 30);
+    if (!batch.length) return;
+    Api.call('getGambar', { token: S.token, ids: batch.map(function (x) { return x.id; }) }).then(function (res) {
       var g = (res && res.gambar) || {};
-      batch.forEach(function (id) {
-        S.img[id] = { ver: vers[id], data: g[id] || '' };
-        if (g[id]) Idb.put('img', id, vers[id] + '|' + g[id]);
-      });
+      batch.forEach(function (x) { fotoSimpan(x.id, x.ver, g[x.id] || ''); });
       hydrateImages();
-    }, function () { batch.forEach(function (id) { delete S.imgWait[id + vers[id]]; }); });
+    }, function () { batch.forEach(function (x) { delete S.imgWait[x.id + x.ver]; }); });
   }, 150);
 }
 /* kecilkan gambar sampai muat di satu sel Google Sheets */
@@ -12211,10 +12250,10 @@ function potongCetakData(list) {
     var c = po.cutting || {}, blok = rencanaPotongBlocked(po);
     var siap = blok ? [] : rencanaPotongRows(po.id).filter(function (r) { return r.status === 'siap' && !r.legacyBlocked; });
     var awal = !blok && !siap.length && c.lanjut ? rencanaPotongById(c.lanjut) : null;   /* potong lanjutan: bahannya dari persiapan pertama */
-    var ref = gambarRef(po), img = ref ? S.img[ref.id] : null, target = po.ukuran || {};
+    var ref = gambarRef(po), target = po.ukuran || {};
     return { po: po, i: i, tahap: blok ? 'periksa' : siap.length ? 'siap' : c.lanjut ? 'lanjut' : 'tunggu', rencana: siap.length ? siap : (awal ? [awal] : []),
       ukuran: poUkuranPotong(po).map(function (s) { return { s: s, target: coreNum(target[s]) }; }),
-      gambar: img && img.ver === ref.ver && img.data ? img.data : '', sudah: coreNum(T(po).potong) };
+      gambar: ref ? fotoData(ref.id, ref.ver) : '', sudah: coreNum(T(po).potong) };
   }).sort(function (a, b) { return POTONG_CETAK_URUT[a.tahap] - POTONG_CETAK_URUT[b.tahap] || a.i - b.i; });
 }
 function potongCetakBahan(r) {
@@ -12372,13 +12411,13 @@ function potongCetakFotoPO(po){
 }
 function potongCetakFoto(data){
   var token=S.token, refs={},need=[];
-  data.forEach(function(x){var ref=gambarRef(potongCetakFotoPO(x.po));if(!ref)return;refs[ref.id]=ref;var img=S.img[ref.id];if((!img||img.ver!==ref.ver||!img.data)&&need.indexOf(ref.id)<0)need.push(ref.id);});
+  data.forEach(function(x){var ref=gambarRef(potongCetakFotoPO(x.po));if(!ref)return;refs[ref.id]=ref;if(!fotoData(ref.id,ref.ver)&&need.indexOf(ref.id)<0)need.push(ref.id);});
   var chain=Promise.resolve();
   for(var i=0;i<need.length;i+=30)(function(ids){chain=chain.then(function(){return req('getGambar',{ids:ids});}).then(function(r){
     if(S.token!==token)throw new Error('Sesi berubah. Buka kembali cetak.');
-    var images=r&&r.gambar||{};ids.forEach(function(id){if(images[id])S.img[id]={ver:refs[id].ver,data:images[id]};});
+    var images=r&&r.gambar||{};ids.forEach(function(id){if(images[id])fotoSimpan(id,refs[id].ver,images[id]);});
   });})(need.slice(i,i+30));
-  return chain.then(function(){if(S.token!==token)throw new Error('Sesi berubah. Buka kembali cetak.');return data.map(function(x){var ref=gambarRef(potongCetakFotoPO(x.po)),img=ref&&S.img[ref.id];return Object.assign({},x,{gambar:img&&img.ver===ref.ver?img.data:''});});});
+  return chain.then(function(){if(S.token!==token)throw new Error('Sesi berubah. Buka kembali cetak.');return data.map(function(x){var ref=gambarRef(potongCetakFotoPO(x.po));return Object.assign({},x,{gambar:ref?fotoData(ref.id,ref.ver):''});});});
 }
 function potongCetakSimpan(data, jenis) {
   var cache=potongCetakCache();
@@ -12846,7 +12885,7 @@ A.commerceCheck = function (el) {
     commerceFormNotice(f, safe ? 'Data terbaru belum menunjukkan permintaan ini. Anda dapat mengirim ulang isian yang sama dengan ID tetap.' : 'Catatan sumber berubah. Periksa rincian terbaru sebelum membuat perubahan berikutnya. Tutup formulir ini dan buka kembali dari daftar.', !!safe);
   }).catch(quiet);
 };
-A.commerceRetry = function (el) { var f = el.closest('[data-form]'), i = f && f._commerceIntent; if (!i || !f._commerceRetry) return; f._commerceRetry = false; return commerceMutation(i.module, i.action, i.payload, f, el); };
+A.commerceRetry = function (el) { var f = el.closest('[data-form]'), i = f && f._commerceIntent; if (!i || !f._commerceRetry) return; f._commerceRetry = false; f._commerceResent = true; return commerceMutation(i.module, i.action, i.payload, f, el); };
 /* Jawaban "ganti foto warna" hilang, lalu revisi warnanya berubah dengan nama dan urutan yang sama: bisa simpanan
    perangkat ini, bisa juga perangkat lain. Foto yang tersimpan di pusat dibandingkan dengan foto yang dikirim (server
    menyimpan data URL-nya apa adanya). Sama: tersimpan. Beda: catatan diubah perangkat lain. Belum bisa diperiksa:
@@ -13387,12 +13426,12 @@ function commerceSharePhotos(orders) {
   orders.forEach(function (o) { tambah(commerceFind('pembelian','products',o.produkId)); (o.items || []).forEach(function (it) { tambah(commerceColorFor(o.produkId, it.nama)); }); });
   function muat(id, data) { return new Promise(function (ok) { var im = new Image(); im.onload = function () { hasil[id] = im; ok(); }; im.onerror = function () { ok(); }; im.src = data; }); }
   var tunggu = [], minta = [];
-  Object.keys(perlu).forEach(function (id) { var p = perlu[id], ver = String(p.revision || '').slice(0, 16), simpan = S.img[IMG_TOKO + id]; if (p.gambar) tunggu.push(muat(id, p.gambar)); else if (simpan && simpan.ver === ver && simpan.data) tunggu.push(muat(id, simpan.data)); else if (ver) minta.push({ id: id, rev: ver }); });
+  Object.keys(perlu).forEach(function (id) { var p = perlu[id], ver = String(p.revision || '').slice(0, 16), simpan = ver ? fotoData(IMG_TOKO + id, ver) : ''; if (p.gambar) tunggu.push(muat(id, p.gambar)); else if (simpan) tunggu.push(muat(id, simpan)); else if (ver) minta.push({ id: id, rev: ver }); });
   var ambil = Promise.resolve();
   for (var i = 0; i < minta.length; i += 12) (function (bagian) {
     ambil = ambil.then(function () { return Api.call('getCommerceImages', { token: S.token, workflowVersion: 2, items: bagian }); }).then(function (res) {
       var g = (res && res.images) || {};
-      return Promise.all(bagian.map(function (it) { var d = g[it.id]; if (!d) return null; S.img[IMG_TOKO + it.id] = { ver: it.rev, data: d }; Idb.put('img', IMG_TOKO + it.id, it.rev + '|' + d); return muat(it.id, d); }));
+      return Promise.all(bagian.map(function (it) { var d = g[it.id]; if (!d) return null; fotoSimpan(IMG_TOKO + it.id, it.rev, d); return muat(it.id, d); }));
     }, function () {});
   })(minta.slice(i, i + 12));
   return Promise.all(tunggu.concat([ambil])).then(function () { return { foto: hasil, kurang: Object.keys(perlu).filter(function (id) { return !hasil[id]; }) }; });
@@ -13491,10 +13530,16 @@ function commerceShareCurrent(s){
 function commerceKeepPicture(f, res) {
   var r = res && res.record, intent = f._commerceIntent;
   if (!r || !r.id || !r.revision || !r.hasPicture || !intent || (intent.action !== 'saveCommerceProduct' && intent.action !== 'saveCommerceColor')) return;
-  var key = IMG_TOKO + r.id, ver = String(r.revision).slice(0, 16), sent = intent.payload.record || {}, old = S.img[key];
-  var data = sent.gambar || (old && old.data && old.ver === String((f._commerceOriginal || {}).revision || '').slice(0, 16) ? old.data : '');
+  /* catatan baru yang dikirim ulang: server menjawab dengan catatan terkini, yang bisa sudah diubah perangkat lain, jadi
+     fotonya diambil dari server, bukan dari foto yang dikirim perangkat ini */
+  if (f._commerceResent && (intent.payload || {}).expectedRevision == null) return;
+  var key = IMG_TOKO + r.id, ver = String(r.revision).slice(0, 16), sent = intent.payload.record || {}, asal = String((f._commerceOriginal || {}).revision || '').slice(0, 16);
+  var data = sent.gambar || (asal ? fotoData(key, asal) : '');
   if (!data) return;
-  S.img[key] = { ver: ver, data: data }; Idb.put('img', key, ver + '|' + data);
+  /* catatan di daftar sudah berganti ke revisi lain (mis. simpanan perangkat lain tiba selama pemeriksaan foto):
+     foto ini hanya dikenal untuk revisinya sendiri dan tidak dijadikan versi terbaru */
+  var kini = commerceFind('pembelian', intent.action === 'saveCommerceProduct' ? 'products' : 'warna', r.id), rev = kini ? String(kini.revision || '') : '';
+  if (kini && rev !== String(r.revision) && rev.slice(0, 16) !== asal) fotoSimpan(key, ver, data); else fotoPasti(key, ver, data);
 }
 
 /* ---------- Nota gabungan ----------
@@ -13659,6 +13704,9 @@ C.commerceProductImage=function(el){var f=el.closest('[data-form]'),file=el.file
    lewat tombol "Tambah foto warna" di bawah pilihan produknya; setelah tersimpan, daftar warna di formulir produk dan
    tombol warna di formulir order yang masih terbuka digambar ulang tanpa menutupnya. */
 var COMMERCE_WARNA_MAKS = 24;
+/* 1.5.77b: beberapa produk bernama sama (mis. Topi Tactical Wing Lama dan Padi-Padi), jadi formulir dan daftar warna
+   menulis modelnya juga */
+function commerceColorProduk(p) { return [p && p.nama, p && p.model].filter(Boolean).join(' · '); }
 function commerceColorListHtml(produkId) {
   var p = commerceFind('pembelian','products',produkId), bisa = !!(p && !p.deleted), list = commerceColors(produkId);
   return (list.length ? '<div class="card flush cwarna-kelola"><div class="list">' + list.map(function (w) {
@@ -13693,7 +13741,7 @@ A.commerceColorOpen = function (el) {
   var list = commerceColors(produkId); if (!w && list.length >= COMMERCE_WARNA_MAKS) return toast('Maksimal ' + COMMERCE_WARNA_MAKS + ' foto warna per produk.', true);
   w = w || {};
   var urutan = w.id ? (Number(w.urutan) || 0) : Math.min(999, list.reduce(function (n, x) { return Math.max(n, (Number(x.urutan) || 0) + 1); }, list.length));
-  var body = commerceEditFields(w) + '<p class="small muted">Produk: <b>' + esc(p.nama) + '</b></p>' + fText('Nama warna','nama',w.nama,'maxlength="60" required','Nama warna dipakai untuk mencocokkan varian order, misalnya Olive.') +
+  var body = commerceEditFields(w) + '<p class="small muted">Produk: <b>' + esc(commerceColorProduk(p)) + '</b></p>' + fText('Nama warna','nama',w.nama,'maxlength="60" required','Nama warna dipakai untuk mencocokkan varian order, misalnya Olive.') +
     '<label class="field"><span>' + (w.id ? 'Foto warna (boleh tidak diganti)' : 'Foto warna') + '</span><span class="row" data-commerce-color-preview>' + commerceThumb(w, w.nama, 'l') + '</span><input type="file" accept="image/*" data-c="commerceColorImage"><em data-commerce-color-status>' + (w.id ? 'Foto lama tetap tersimpan. Pilih file untuk menggantinya.' : 'Pilih foto warna ini. Foto dikecilkan sebelum disimpan.') + '</em></label>' +
     (w.id ? '<p class="xs muted">Bila nama diganti, varian order dengan nama lama kembali memakai foto produk.</p>' : '');
   var f = commerceForm(w.id ? 'Ganti foto warna' : 'Tambah foto warna', 'pembelian', body, 'commerceColorSave', 'Simpan warna');
@@ -13750,20 +13798,42 @@ A.commerceColorDeleteSave = function (el) {
    jumlahnya; satu-satunya baris yang masih bawaan ('Standar' atau kosong, belum tersimpan) diberi nama itu dan jumlah
    yang sudah diketik tetap; baris bawaan lain tanpa jumlah juga dipakai; selain itu baris baru ditambahkan. Bila warna
    itu baru dipakai bersama ukuran, barisnya berisi "Olive " dan kolom nama yang difokuskan, supaya ukurannya diketik.
-   "Tambah foto warna" (produk terpilih yang belum dihapus) membuka formulir warna di atas formulir order ini. */
+   "Tambah foto warna" (produk terpilih yang belum dihapus) membuka formulir warna di atas formulir order ini.
+   1.5.77b: "Ganti foto warna" (produk itu sudah punya warna) membuka daftar warnanya dengan Ganti dan Hapus, juga di
+   atas formulir order, jadi isian order tidak hilang. */
 function commerceColorChipsPaint(scope) {
   var box = scope && $('[data-commerce-color-chips]', scope); if (!box) return;
-  var produkId = formVals(scope).produkId || '', list = produkId ? commerceColors(produkId) : [], p = produkId ? commerceFind('pembelian','products',produkId) : null, bisa = !!(p && !p.deleted && list.length < COMMERCE_WARNA_MAKS), used = {};
+  var produkId = formVals(scope).produkId || '', list = produkId ? commerceColors(produkId) : [], p = produkId ? commerceFind('pembelian','products',produkId) : null, ada = !!(p && !p.deleted), bisa = ada && list.length < COMMERCE_WARNA_MAKS, ganti = ada && list.length > 0, used = {};
   $$('[data-commerce-line]', scope).forEach(function (line) { var w = commerceColorFor(produkId, formVals(line).lineName); if (w) used[w.id] = true; });
-  var kunci = JSON.stringify([produkId, bisa, list.map(function (w) { return [w.id, w.revision, w.nama, !!used[w.id]]; })]);
+  var kunci = JSON.stringify([produkId, bisa, ganti, list.map(function (w) { return [w.id, w.revision, w.nama, !!used[w.id]]; })]);
   if (box._kunci === kunci) return; box._kunci = kunci;
+  var tombol = (bisa ? '<button type="button" class="btn ghost sm" data-a="commerceColorOpen" data-produk="' + esc(produkId) + '">' + ic('plus','s') + 'Tambah foto warna</button>' : '') +
+    (ganti ? '<button type="button" class="btn ghost sm" data-a="commerceColorManage" data-produk="' + esc(produkId) + '">' + ic('edit','s') + 'Ganti foto warna</button>' : '');
   box.innerHTML = (list.length ? '<div class="cchips" role="group" aria-label="Warna produk">' + list.map(function (w) {
     var on = !!used[w.id];
     return '<button type="button" class="btn sm' + (on ? ' pri' : '') + '" data-a="commerceColorPick" data-nama="' + esc(w.nama) + '" aria-pressed="' + on + '">' + commerceThumb(w, w.nama) + '<span>' + esc(w.nama) + '</span></button>';
   }).join('') + '</div><p class="xs muted">Ketuk warna untuk menambah varian.</p>' : bisa ? '<p class="xs muted">Belum ada foto warna untuk model ini.</p>' : '') +
-    (bisa ? '<div><button type="button" class="btn ghost sm" data-a="commerceColorOpen" data-produk="' + esc(produkId) + '">' + ic('plus','s') + 'Tambah foto warna</button></div>' : '');
+    (tombol ? '<div class="row wrap gap-s">' + tombol + '</div>' : '');
   if (list.length && typeof hydrateImages === 'function') hydrateImages();
 }
+/* Daftar warna satu produk sebagai lembar di atas formulir order (1.5.77b). Lembar ini bukan formulir (ketuk di luar
+   atau Esc menutupnya) dan live: dropSheet/refresh menggambarnya ulang lewat paintTop saat ia kembali paling atas,
+   jadi setelah Ganti/Hapus/Tambah warna tersimpan, atau data baru datang dari perangkat lain, daftarnya terbaru.
+   Setiap kali digambar, tombol warna di formulir yang tersembunyi di bawahnya ikut disamakan (commerceColorRepaint),
+   supaya foto yang sama tidak tampil dengan dua versi. */
+A.commerceColorManage = function (el) {
+  var src = el.closest ? el.closest('[data-form]') : null; if (src && (src._commerceLocked || src._commerceSending)) return;
+  var produkId = el.getAttribute('data-produk') || '', p = commerceFind('pembelian','products',produkId);
+  if (!p || p.deleted) return toast('Produk sudah dihapus dari daftar. Muat ulang data.', true);
+  openSheet(function () {
+    commerceColorRepaint(produkId);
+    var q = commerceFind('pembelian','products',produkId);
+    return sheetHtml('Foto warna', '<div class="col gap-s"><p class="small muted">Produk: <b>' + esc(commerceColorProduk(q || p)) + '</b></p>' +
+      '<div class="col gap-s" data-commerce-colors data-produk="' + esc(produkId) + '">' + commerceColorListHtml(produkId) + '</div>' +
+      '<p class="xs muted">Tekan Ganti untuk memilih foto lain atau membetulkan nama warna. Order yang sedang diisi tetap terbuka di bawah lembar ini.</p></div>',
+      '<button class="btn" data-a="close">Tutup</button>');
+  }, { live: true });
+};
 A.commerceColorPick = function (el) {
   var f = el.closest('[data-form]'), batch = !!(f && f._commerceBatch), scope = batch ? el.closest('[data-commerce-model]') : f, nama = String(el.getAttribute('data-nama') || '').replace(/\s+/g, ' ').trim(), key = commerceColorKey(nama);
   if (!f || !scope || !key || f._commerceLocked || f._commerceSending) return;

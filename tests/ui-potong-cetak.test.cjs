@@ -8,7 +8,7 @@ function ui(){
   const c=vm.createContext({console,Promise,Date,setTimeout,clearTimeout});
   vm.runInContext(fs.readFileSync(path.join(root,'src/core.js'),'utf8'),c);
   vm.runInContext(`
-    var A={},C={},S={img:{},state:{po:[],settings:{ukuran:['M','L','XL','XXL']}}},messages=[],dicetak=[],rencana=[],slipPreviews=[],lembar=null,digambar=0;
+    var A={},C={},S={img:{},state:{po:[],settings:{ukuran:['M','L','XL','XXL']}}},messages=[],dicetak=[],rencana=[],slipPreviews=[],lembar=null,digambar=0,kv={},Idb={put:function(s,k,v){kv[k]=v;}};
     function openSheet(fn,opt){lembar={render:fn,opt:opt};}function paintTop(){digambar++;}function sheetHtml(t,b,f){return '<h2>'+t+'</h2>'+b+'<footer>'+(f||'')+'</footer>';}
     function emptyBox(s){return '<div class="empty">'+s+'</div>';}function thumb(o){return '<span class="thumb">'+o.id+'</span>';}function ic(){return '';}
     function esc(s){return String(s===undefined||s===null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');}
@@ -21,6 +21,7 @@ function ui(){
     function poHarusDipotong(){return S.state.po.slice();}function poDaftar(){return {rows:S.state.po.filter(function(p){return !p._sembunyi;})};}
     function toast(m,e){messages.push([m,!!e]);}function act(el,p){return p;}function quiet(){} function req(){return Promise.resolve({rows:[]});}function newId(){return 'print-id';}
   `,c);
+  vm.runInContext(part('/* foto: simpanan per versi','function ambilFotoToko('),c);
   vm.runInContext(blok,c);
   vm.runInContext("potongCetakBuka=function(html){dicetak.push(html);return Promise.resolve({preview:true});};",c);
   return c;

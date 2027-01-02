@@ -153,9 +153,9 @@ test('order edit form shows colour chips of the chosen product, repaints them on
  h.run(`A.commerceOrderOpen(${el({'data-id':'o1'})})`);assert.match(h.run('lastSheet'),/data-c="commerceOrderProduct"[\s\S]*data-commerce-color-chips[\s\S]*Produk baru/);assert.equal(h.run('currentForm._commerceOrderChips'),true);
  h.run("var f=orderForm('p1',[['l1','Olive','5']]);R.commerce(f);");const chips=h.run('f.chips.innerHTML');
  assert.match(chips,/class="cchips"/);assert.match(chips,/<button type="button" class="btn sm pri" data-a="commerceColorPick" data-nama="Olive" aria-pressed="true"><span class="thumb" data-img="cm\.w-olive" data-ver="aaaaaaaa11111111">O<\/span><span>Olive<\/span><\/button>/);assert.match(chips,/class="btn sm" data-a="commerceColorPick" data-nama="Hitam" aria-pressed="false"/);assert.doesNotMatch(chips,/Merah/);assert.match(chips,/Ketuk warna untuk menambah varian\./);assert.ok(chips.indexOf('Olive')<chips.indexOf('Hitam'));
- assert.ok(chips.indexOf('Ketuk warna untuk menambah varian.')<chips.indexOf('data-a="commerceColorOpen" data-produk="p1"'),'the colour button comes after the chips');assert.match(chips,/<div><button type="button" class="btn ghost sm" data-a="commerceColorOpen" data-produk="p1">Tambah foto warna<\/button><\/div>$/);
+ assert.ok(chips.indexOf('Ketuk warna untuk menambah varian.')<chips.indexOf('data-a="commerceColorOpen" data-produk="p1"'),'the colour button comes after the chips');assert.match(chips,/<div class="row wrap gap-s"><button type="button" class="btn ghost sm" data-a="commerceColorOpen" data-produk="p1">Tambah foto warna<\/button><button type="button" class="btn ghost sm" data-a="commerceColorManage" data-produk="p1">Ganti foto warna<\/button><\/div>$/);
  h.run("f.values.produkId='p2';C.commerceOrderProduct({value:'p2',closest:function(){return f;}})");const none=h.run('f.chips.innerHTML');
- assert.doesNotMatch(none,/cchips|commerceColorPick/,'a product without colours has no chips');assert.equal(none,'<p class="xs muted">Belum ada foto warna untuk model ini.</p><div><button type="button" class="btn ghost sm" data-a="commerceColorOpen" data-produk="p2">Tambah foto warna</button></div>');
+ assert.doesNotMatch(none,/cchips|commerceColorPick/,'a product without colours has no chips');assert.equal(none,'<p class="xs muted">Belum ada foto warna untuk model ini.</p><div class="row wrap gap-s"><button type="button" class="btn ghost sm" data-a="commerceColorOpen" data-produk="p2">Tambah foto warna</button></div>','nothing to change yet, so no Ganti foto warna');
  h.run("f.values.produkId='p1';R.commerce(f)");assert.match(h.run('f.chips.innerHTML'),/data-nama="Hitam"/);
  h.run(`A.commerceOrderOpen(${el({})})`);assert.match(h.run('lastSheet'),/data-commerce-tiles><\/div><div class="col gap-s" data-commerce-color-chips><\/div>/,'new invoice model has its own chip box');
 });
@@ -224,6 +224,124 @@ test('the chip box offers Tambah foto warna only for a chosen product that is no
  const many=Array.from({length:24},(_,i)=>({id:'w'+i,produkId:'p1',nama:'Warna '+i,urutan:i,hasPicture:true,revision:'0000000000000000'+i}));
  const full=setup(page({warna:many}));full.run("var f=orderForm('p1',[['l1','','']]);R.commerce(f);");assert.match(full.run('f.chips.innerHTML'),/data-nama="Warna 23"/);assert.doesNotMatch(full.run('f.chips.innerHTML'),/commerceColorOpen/,'no button at the limit of one product');
  const quoted=setup();quoted.run("commerceData('pembelian').products.push({id:'p\"x',nama:'Kutip',supplierId:'s1'});var f=orderForm('p\"x',[['l1','','']]);R.commerce(f);");assert.match(quoted.run('f.chips.innerHTML'),/data-produk="p&quot;x"/);
+});
+
+test('1.5.77b: the chip box offers Ganti foto warna whenever the chosen product has colours, also at 24, never for a deleted, unknown or colourless product',()=>{
+ const h=setup();h.run("var m=batchModel('p1',[['first','Standar','']]),f=batchForm([m]);commerceBatchPaint(f);");const chips=h.run('m.chips.innerHTML');
+ assert.match(chips,/data-a="commerceColorManage" data-produk="p1">Ganti foto warna<\/button><\/div>$/);assert.ok(chips.indexOf('Ketuk warna untuk menambah varian.')<chips.indexOf('commerceColorManage'),'after the chips');assert.ok(chips.indexOf('Tambah foto warna')<chips.indexOf('Ganti foto warna'),'next to Tambah foto warna');
+ h.run("m.values.produkId='p2';commerceBatchPaint(f);");assert.doesNotMatch(h.run('m.chips.innerHTML'),/commerceColorManage/,'no colours yet');
+ h.run("m.values.produkId='unknown';commerceBatchPaint(f);");assert.equal(h.run('m.chips.innerHTML'),'');
+ h.run("commerceData('pembelian').products.push({id:'gone',nama:'Lama',supplierId:'s1',deleted:true});commerceData('pembelian').warna.push({id:'w-gone',produkId:'gone',nama:'Biru',hasPicture:true,revision:'dddddddd44444444'});m.values.produkId='gone';commerceBatchPaint(f);");
+ assert.match(h.run('m.chips.innerHTML'),/data-nama="Biru"/);assert.doesNotMatch(h.run('m.chips.innerHTML'),/commerceColorManage|commerceColorOpen/,'a deleted product offers no colour buttons');
+ const many=Array.from({length:24},(_,i)=>({id:'w'+i,produkId:'p1',nama:'Warna '+i,urutan:i,hasPicture:true,revision:'0000000000000000'+i}));
+ const full=setup(page({warna:many}));full.run("var f=orderForm('p1',[['l1','','']]);R.commerce(f);");const at=full.run('f.chips.innerHTML');
+ assert.doesNotMatch(at,/commerceColorOpen/,'no Tambah at the limit');assert.match(at,/<div class="row wrap gap-s"><button type="button" class="btn ghost sm" data-a="commerceColorManage" data-produk="p1">Ganti foto warna<\/button><\/div>$/,'but a photo can still be changed');
+ full.run("commerceFind('pembelian','products','p1').deleted=true;R.commerce(f);");assert.doesNotMatch(full.run('f.chips.innerHTML'),/commerceColorManage/,'the cache key follows a product deleted since, also at the limit');
+ const quoted=setup();quoted.run("commerceData('pembelian').products.push({id:'p\"x',nama:'Kutip',supplierId:'s1'});commerceData('pembelian').warna.push({id:'w-q',produkId:'p\"x',nama:'Abu',hasPicture:true,revision:'ffffffff00000000'});var f=orderForm('p\"x',[['l1','','']]);R.commerce(f);");
+ assert.match(quoted.run('f.chips.innerHTML'),/data-a="commerceColorManage" data-produk="p&quot;x"/);assert.equal(h.requests.length+full.requests.length+quoted.requests.length,0);
+});
+
+/* 1.5.77b: a closer stand-in for the real sheet stack. A sheet whose markup has no data-form holds no form (so the
+   scrim and Esc close it and commerceColorRepaint never sees it), topForm falls back to the top node like the real
+   one, and dropping the top sheet draws the revealed sheet again only when it is live, as dropSheet does. */
+const SHEETS=`
+var opened=[];
+openSheet=function(fn,opt){var o=opt||{},markup=fn();lastSheet=markup;opened.push({fn:fn,opt:o});
+  var s={render:fn,live:!!o.live,markup:markup,paints:1,node:{forms:[]}};
+  if(/data-form="/.test(markup)){var f=fakeForm(markup);f.values=hiddenValues(markup);s.node.forms.push(f);currentForm=f;}else currentForm=s.node;
+  sheets.push(s);};
+topForm=function(){var s=sheets[sheets.length-1];return s?(s.node.forms[0]||s.node):null;};
+function revealed(wasTop){var t=sheets[sheets.length-1];if(wasTop&&t&&t.live){t.markup=t.render();t.paints++;}currentForm=topForm();}
+dropForm=function(f){drops++;var i=-1;sheets.forEach(function(s,j){if(s.node.forms[0]===f)i=j;});if(i<0)return;var wasTop=i===sheets.length-1;sheets.splice(i,1);revealed(wasTop);};
+function closeTop(){sheets.pop();revealed(true);}
+`;
+const rows=h=>J(h,'[f.values.hargaSatuan,f.lines.map(function(l){return [l.id,l.values.lineName,l.values.lineQty];})]');
+
+test('1.5.77b: Ganti foto warna opens a live colour list that is not a form over the open order; Ganti there replaces the photo, the list is drawn again with it, the chips follow, and the order keeps what was typed',async()=>{
+ const h=setup();
+ h.run(SHEETS+"commerceFind('pembelian','products','p1').model='Wing Lama';var f=openAsSheet(orderForm('p1',[['l1','Olive','5']]));f.values.hargaSatuan='50000';R.commerce(f);");
+ h.run("A.commerceColorManage(buttonFrom(f.chips.innerHTML,'commerceColorManage',f));var manage=sheets[1];");
+ assert.equal(h.run('sheets.length'),2,'the list is stacked over the order form');assert.equal(h.run('manage.live'),true,'drawn again whenever it is on top again');assert.equal(h.requests.length,0,'opening the list sends nothing');
+ assert.equal(h.run('manage.node.forms.length'),0,'the list is not a form, so a tap outside or Esc closes it');assert.deepEqual(J(h,'commerceOpenForms().map(function(x){return x===f;})'),[true],'only the order form counts as an open form');assert.equal(h.run('topForm()===manage.node'),true);
+ const list=h.run('manage.markup');assert.match(list,/>Foto warna<\/h2>/);assert.match(list,/Produk: <b>Topi Rimba · Wing Lama<\/b>/,'the model is named, since several products share a name');
+ assert.match(list,/data-commerce-colors data-produk="p1"/);for(const id of ['w-olive','w-hitam']){assert.match(list,new RegExp('data-a="commerceColorOpen" data-id="'+id+'">Ganti'));assert.match(list,new RegExp('data-a="commerceColorDelete" data-id="'+id+'">Hapus'));}
+ assert.doesNotMatch(list,/Merah/);assert.match(list,/Order yang sedang diisi tetap terbuka di bawah lembar ini\./);assert.match(list,/data-a="close">Tutup<\/button>/);assert.doesNotMatch(list,/data-a="commerceColorSave"/,'the list itself saves nothing');
+ openColor(h,null,"buttonFrom(manage.markup,'commerceColorOpen',null)");assert.equal(h.run('sheets.length'),3);assert.match(h.run('lastSheet'),/Ganti foto warna[\s\S]*Produk: <b>Topi Rimba · Wing Lama<\/b>[\s\S]*name="nama" value="Olive"/);
+ await pickPhoto(h,'QkFSVQ');h.run("colorForm.values.nama='Olive';");const saving=h.run('A.commerceColorSave(null)');
+ assert.equal(h.requests.length,1);assert.deepEqual(payload(h,0),{record:{id:'w-olive',produkId:'p1',nama:'Olive',urutan:0,gambar:'data:image/jpeg;base64,QkFSVQ'},expectedRevision:'aaaaaaaa11111111xxxx',withState:true});
+ const saved={...olive,revision:'abababababababab9999'};h.requests[0].resolve({record:saved,commerce:reply('pembelian',page({warna:[hitam,saved,merah]}),11)});await saving;
+ assert.equal(h.run('sheets.length'),2,'only the colour form closed');assert.equal(h.run('sheets[0].node.forms[0]===f'),true,'the order form is still there');
+ assert.equal(h.run('manage.paints'),2,'closing the colour form drew the live list again');assert.match(h.run('manage.markup'),/data-img="cm\.w-olive" data-ver="abababababababab"/,'the list shows the new photo');
+ assert.deepEqual(J(h,"S.img['cm.w-olive']"),{ver:'abababababababab',data:'data:image/jpeg;base64,QkFSVQ'});
+ assert.match(h.run('f.chips.innerHTML'),/data-nama="Olive" aria-pressed="true"><span class="thumb" data-img="cm\.w-olive" data-ver="abababababababab">/,'the chip shows the new photo');
+ assert.deepEqual(rows(h),['50000',[['l1','Olive','5']]],'the order keeps its price and lines');
+ h.run("A.commerceColorDelete(buttonFrom(manage.markup,'commerceColorDelete',null));");assert.match(h.run('lastSheet'),/Hapus foto warna <b>Olive<\/b>\?/);const removing=h.run('A.commerceColorDeleteSave(null)');
+ assert.deepEqual(payload(h,1),{id:'w-olive',expectedRevision:'abababababababab9999',withState:true});
+ const removed={...saved,revision:'cdcdcdcdcdcdcdcd9999',deleted:true,deletedBy:'owner',deletedFromRevision:saved.revision};h.requests[1].resolve({record:removed,commerce:reply('pembelian',page({warna:[hitam,removed,merah]}),12)});await removing;
+ assert.equal(h.run('sheets.length'),2);assert.equal(h.run('manage.paints'),3);assert.doesNotMatch(h.run('manage.markup'),/Olive/);assert.match(h.run('manage.markup'),/Hitam/);assert.doesNotMatch(h.run('f.chips.innerHTML'),/data-nama="Olive"/,'a deleted colour leaves the chips');assert.match(lastMessage(h),/Foto warna dihapus/);
+ h.run('closeTop()');assert.equal(h.run('sheets.length'),1);assert.equal(h.run('currentForm===f'),true);assert.deepEqual(rows(h),['50000',[['l1','Olive','5']]],'Tutup leaves the order as typed');
+});
+
+test('1.5.77b: Edit order and Order produk baru open as forms that are never live, so closing the colour list over them never draws them again and what was typed stays',()=>{
+ const order={id:'o1',revision:'r1',status:'pending',produkId:'p1',productName:'Topi Rimba',supplierSnapshot:{id:'s1'},items:[{id:'i1',nama:'Olive',jumlah:5}],hargaSatuan:25000,tanggalOrder:'2026-10-08',totalQty:5,totalHarga:125000,totalPaid:0,balance:125000,totalReceived:0,events:[],payments:[],receipts:[]};
+ for(const [label,attrs] of [['Edit order',{'data-id':'o1'}],['Order produk baru (invoice)',{}]]){
+  const h=setup(page({orders:[order]}));h.run(SHEETS+`A.commerceOrderOpen(${el(attrs)});var order=sheets[0],of=order.node.forms[0];`);
+  assert.equal(h.run('sheets.length'),1,label);assert.equal(h.run('order.live'),false,label+': opened as a form that is never drawn again');assert.match(h.run('order.markup'),/data-form="commerce"/,label);
+  h.run("of.values.hargaSatuan='99000';of.typed='Olive 120';A.commerceColorManage({getAttribute:function(k){return k==='data-produk'?'p1':null;},closest:function(s){return s==='[data-form]'?of:null;}});");
+  assert.equal(h.run('sheets.length'),2,label);assert.equal(h.run('sheets[1].live'),true,label);
+  h.run('closeTop()');assert.equal(h.run('sheets.length'),1,label);assert.equal(h.run('order.paints'),1,label+': the order is not drawn again');
+  assert.equal(h.run('currentForm===of'),true,label);assert.deepEqual(J(h,'[of.values.hargaSatuan,of.typed]'),['99000','Olive 120'],label+': what was typed stays');
+ }
+});
+
+test('1.5.77b: when a lost colour answer redraws the order chips while the colour list waits below, the list catches up as soon as it is on top again',async()=>{
+ const SENT='data:image/jpeg;base64,TkVX',moved='1234567890abcdefzzzz';
+ const h=setup();imageStub(h);h.run(SHEETS+"var f=openAsSheet(orderForm('p1',[['l1','Olive','5']]));R.commerce(f);A.commerceColorManage(buttonFrom(f.chips.innerHTML,'commerceColorManage',f));var manage=sheets[1];");
+ openColor(h,null,"buttonFrom(manage.markup,'commerceColorOpen',null)");await pickPhoto(h,'TkVX');h.run("colorForm.values.nama='Olive';");
+ const saving=h.run('A.commerceColorSave(null)');h.requests[0].reject(Object.assign(new Error('lost'),{uncertain:true}));await saving;
+ const check=h.run('A.commerceCheck({closest:function(){return colorForm;}})');h.requests[1].resolve(reply('pembelian',page({warna:[hitam,{...olive,revision:moved},merah]}),11));await turn();
+ h.run("imageCalls[0].ok({images:{'w-olive':'data:image/webp;base64,CCCC'}})");await check;
+ assert.match(h.run('f.chips.innerHTML'),/data-img="cm\.w-olive" data-ver="1234567890abcdef"/,'the chips follow the latest colour');assert.match(h.run('manage.markup'),/data-ver="aaaaaaaa11111111"/,'the list below keeps its picture until it is on top');
+ h.run('closeTop()');assert.equal(h.run('sheets.length'),2);assert.equal(h.run('manage.paints'),2);assert.match(h.run('manage.markup'),/data-img="cm\.w-olive" data-ver="1234567890abcdef"/,'drawn again with the latest colour');assert.doesNotMatch(h.run('manage.markup'),/aaaaaaaa11111111/);
+ assert.ok(!J(h,'messages.map(function(m){return m.text;})').includes('Foto warna sudah tersimpan.'),'another device saved a different photo: no false success');void SENT;
+});
+
+test('1.5.77b: the colour list works the same from a model of a new invoice: a locked invoice opens nothing, Ganti repaints that model\'s chips and keeps its lines',async()=>{
+ const h=setup();h.run(SHEETS+"var m=batchModel('p1',[['first','Olive','100']]),f=openAsSheet(batchForm([m]));commerceBatchPaint(f);var tombol=buttonFrom(m.chips.innerHTML,'commerceColorManage',f,m);");
+ h.run('f._commerceLocked=true;A.commerceColorManage(tombol)');assert.equal(h.run('sheets.length'),1,'a locked invoice opens nothing');
+ h.run('f._commerceLocked=false;A.commerceColorManage(tombol);var manage=sheets[1];');assert.equal(h.run('sheets.length'),2);assert.equal(h.run('manage.node.forms.length'),0);
+ openColor(h,null,"buttonFrom(manage.markup,'commerceColorOpen',null)");await pickPhoto(h,'TU9ERUw');h.run("colorForm.values.nama='Olive';");const saving=h.run('A.commerceColorSave(null)');
+ const saved={...olive,revision:'efefefefefefefef9999'};h.requests[0].resolve({record:saved,commerce:reply('pembelian',page({warna:[hitam,saved,merah]}),11)});await saving;
+ assert.equal(h.run('sheets.length'),2);assert.match(h.run('m.chips.innerHTML'),/data-nama="Olive" aria-pressed="true"><span class="thumb" data-img="cm\.w-olive" data-ver="efefefefefefefef">/,'the model chips show the new photo');
+ assert.match(h.run('manage.markup'),/data-ver="efefefefefefefef"/);assert.deepEqual(J(h,'m.lines.map(function(l){return [l.id,l.values.lineName,l.values.lineQty];})'),[['first','Olive','100']]);
+});
+
+test('1.5.77b: when the colour list is drawn again with data from another device, the chips of the hidden order follow, so one photo never shows in two versions',()=>{
+ const h=setup();h.run(SHEETS+"var f=openAsSheet(orderForm('p1',[['l1','Olive','5']]));R.commerce(f);A.commerceColorManage(buttonFrom(f.chips.innerHTML,'commerceColorManage',f));var manage=sheets[1];");
+ assert.match(h.run('f.chips.innerHTML'),/data-ver="aaaaaaaa11111111"/);
+ h.run("commerceFind('pembelian','warna','w-olive').revision='1234123412341234zzzz';manage.markup=manage.render();");
+ assert.match(h.run('manage.markup'),/data-img="cm\.w-olive" data-ver="1234123412341234"/);assert.match(h.run('f.chips.innerHTML'),/data-img="cm\.w-olive" data-ver="1234123412341234"/,'the hidden chips were drawn with the same version');
+ assert.doesNotMatch(h.run('f.chips.innerHTML')+h.run('manage.markup'),/aaaaaaaa11111111/);assert.deepEqual(rows(h),['25000',[['l1','Olive','5']]]);assert.equal(h.requests.length,0);
+});
+
+test('1.5.77b: deleting the only colour from the list leaves its empty state and the chips lose Ganti; Tambah warna in the list brings both back',async()=>{
+ const h=setup(page({warna:[olive]}));h.run(SHEETS+"var f=openAsSheet(orderForm('p1',[['l1','','']]));R.commerce(f);A.commerceColorManage(buttonFrom(f.chips.innerHTML,'commerceColorManage',f));var manage=sheets[1];");
+ h.run("A.commerceColorDelete(buttonFrom(manage.markup,'commerceColorDelete',null));");const removing=h.run('A.commerceColorDeleteSave(null)');
+ const removed={...olive,revision:'9898989898989898zzzz',deleted:true,deletedBy:'owner',deletedFromRevision:olive.revision};h.requests[0].resolve({record:removed,commerce:reply('pembelian',page({warna:[removed]}),11)});await removing;
+ assert.match(h.run('manage.markup'),/Belum ada foto warna\. Tambahkan foto tiap warna/);assert.match(h.run('manage.markup'),/data-a="commerceColorOpen" data-produk="p1">[\s\S]*Tambah warna/);
+ const gone=h.run('f.chips.innerHTML');assert.doesNotMatch(gone,/commerceColorManage|cchips/);assert.match(gone,/Belum ada foto warna untuk model ini\.[\s\S]*data-a="commerceColorOpen" data-produk="p1"/);
+ openColor(h,null,"buttonFrom(manage.markup,'commerceColorOpen',null)");assert.match(h.run('lastSheet'),/Tambah foto warna/);await pickPhoto(h,'S1JFTQ');h.run("colorForm.values.nama='Krem';");const adding=h.run('A.commerceColorSave(null)'),wid=h.run('colorForm.values.id');
+ const krem={id:wid,produkId:'p1',nama:'Krem',urutan:1,hasPicture:true,revision:'7676767676767676zzzz'};h.requests[1].resolve({record:krem,commerce:reply('pembelian',page({warna:[removed,krem]}),12)});await adding;
+ assert.match(h.run('manage.markup'),/<b>Krem<\/b>/);assert.match(h.run('f.chips.innerHTML'),/data-nama="Krem"[\s\S]*data-a="commerceColorManage" data-produk="p1"/);assert.equal(h.run('sheets.length'),2);
+});
+
+test('1.5.77b: Ganti foto warna does nothing from a locked or sending order and refuses a product deleted since the chips were drawn',()=>{
+ const h=setup();h.run("var f=openAsSheet(orderForm('p1',[['l1','','']]));R.commerce(f);var tombol=buttonFrom(f.chips.innerHTML,'commerceColorManage',f);");
+ h.run('f._commerceLocked=true;A.commerceColorManage(tombol)');assert.equal(h.run('sheets.length'),1,'locked');
+ h.run('f._commerceLocked=false;f._commerceSending=true;A.commerceColorManage(tombol)');assert.equal(h.run('sheets.length'),1,'sending');
+ h.run("f._commerceSending=false;commerceFind('pembelian','products','p1').deleted=true;A.commerceColorManage(tombol)");assert.equal(h.run('sheets.length'),1);assert.match(lastMessage(h),/Produk sudah dihapus dari daftar/);
+ const none=setup();none.run("var f=openAsSheet(orderForm('p1',[['l1','','']]));A.commerceColorManage({getAttribute:function(){return 'unknown';},closest:function(){return f;}})");assert.equal(none.run('sheets.length'),1);assert.match(lastMessage(none),/Produk sudah dihapus dari daftar/);
+ assert.equal(h.requests.length+none.requests.length,0);
 });
 
 test('a chip lights up for lines with a size after the colour; tapping it adds "Olive " and focuses the name so the size can be typed',()=>{
@@ -327,5 +445,35 @@ test('colour writes are workflow writes, never reads, and the lost-answer check 
  for(const list of [readOnly,again,follow]){assert.ok(list);assert.ok(!/CommerceColor/.test(list[1]));}
  const block=html.slice(html.indexOf('A.commerceCheck = function'),html.indexOf('A.commerceRetry = function'));assert.match(block,/intent\.action === 'saveCommerceColor' \|\| intent\.action === 'deleteCommerceColor'\) collection = 'warna'/);
  const h=setup();h.run("currentForm._commerceIntent={action:'saveCommerceColor',payload:{record:{id:'w-new',gambar:'data:image/jpeg;base64,NEW'}}};currentForm._commerceOriginal={};commerceKeepPicture(currentForm,{record:{id:'w-new',revision:'4444444444444444aaaa',hasPicture:true}});");assert.deepEqual(J(h,"S.img['cm.w-new']"),{ver:'4444444444444444',data:'data:image/jpeg;base64,NEW'});
+ h.run("fotoSimpan('cm.w-new','3333333333333333','data:image/jpeg;base64,OLD')");assert.deepEqual(J(h,"S.img['cm.w-new']"),{ver:'4444444444444444',data:'data:image/jpeg;base64,NEW'},'a slow answer for an older revision never pushes out the photo just saved');assert.equal(h.run("fotoData('cm.w-new','3333333333333333')"),'data:image/jpeg;base64,OLD');
  h.run("currentForm._commerceIntent={action:'deleteCommerceColor',payload:{id:'w-x'}};commerceKeepPicture(currentForm,{record:{id:'w-x',revision:'5555555555555555',hasPicture:true}});");assert.equal(h.run("S.img['cm.w-x']"),undefined);
+});
+test('1.5.77b: a photo kept after the lost-answer check never pushes out a newer revision another device saved meanwhile',()=>{
+ const A='aaaaaaaaaaaaaaaa7777',B='bbbbbbbbbbbbbbbb8888',C='cccccccccccccccc9999',b=B.slice(0,16),c=C.slice(0,16),BBB='data:image/jpeg;base64,BBB',CCC='data:image/jpeg;base64,CCC';
+ const keep=(storeRev)=>{const h=setup();h.run(`(commerceData('pembelian').warna=commerceData('pembelian').warna||[]).push({id:'w-s',produkId:'p1',nama:'Sisa',urutan:9,hasPicture:true,revision:'${storeRev}'});
+  currentForm._commerceIntent={action:'saveCommerceColor',payload:{record:{id:'w-s',gambar:'${BBB}'}}};currentForm._commerceOriginal={id:'w-s',revision:'${A}'};`);return h;};
+ /* another device saved C while the photo check ran: C is in the list, drawn and kept */
+ const h=keep(C);h.run(`fotoTerbaru['cm.w-s']='${c}';fotoSimpan('cm.w-s','${c}','${CCC}');commerceKeepPicture(currentForm,{record:{id:'w-s',revision:'${B}',hasPicture:true}});`);
+ assert.deepEqual(J(h,"S.img['cm.w-s']"),{ver:c,data:CCC},'the newer revision on screen stays kept');assert.equal(h.run("kv['cm.w-s']"),c+'|'+CCC);assert.equal(h.run("fotoTerbaru['cm.w-s']"),c);
+ assert.equal(h.run(`fotoData('cm.w-s','${b}')`),BBB,'the saved photo is still known for its own revision');
+ /* the list still holds the revision the form started from, or already the saved one: the saved photo is the newest */
+ for(const rev of [A,B]){const k=keep(rev);k.run(`fotoTerbaru['cm.w-s']='${A.slice(0,16)}';fotoSimpan('cm.w-s','${A.slice(0,16)}','data:image/jpeg;base64,AAA');commerceKeepPicture(currentForm,{record:{id:'w-s',revision:'${B}',hasPicture:true}});`);
+  assert.deepEqual(J(k,"S.img['cm.w-s']"),{ver:b,data:BBB},rev);assert.equal(k.run("kv['cm.w-s']"),b+'|'+BBB);assert.equal(k.run("fotoTerbaru['cm.w-s']"),b);}
+ /* saved without a new photo while the form's revision is only kept aside (the screen shows another one): its photo carries over */
+ const m=keep(A);m.run(`fotoTerbaru['cm.w-s']='${c}';fotoSimpan('cm.w-s','${c}','${CCC}');fotoSimpan('cm.w-s','${A.slice(0,16)}','data:image/jpeg;base64,AAA');
+  currentForm._commerceIntent.payload.record={id:'w-s'};commerceKeepPicture(currentForm,{record:{id:'w-s',revision:'${B}',hasPicture:true}});`);
+ assert.deepEqual(J(m,"S.img['cm.w-s']"),{ver:b,data:'data:image/jpeg;base64,AAA'},'the photo of the revision the form started from is kept for the saved one');
+});
+test('1.5.77b: a new colour or product sent again after a lost answer takes its photo from the server, never from this device',()=>{
+ const h=setup();h.run("var resent=[];commerceMutation=function(m,a,p,f){resent.push(a);};currentForm._commerceIntent={module:'pembelian',action:'saveCommerceColor',payload:{record:{id:'w-new',gambar:'data:image/jpeg;base64,MINE'}}};currentForm._commerceOriginal={};currentForm._commerceRetry=true;");
+ h.run(`A.commerceRetry(${el({},'currentForm')})`);assert.deepEqual(J(h,'resent'),['saveCommerceColor']);assert.equal(h.run('currentForm._commerceResent'),true);
+ /* the server replays the create with the current record, possibly another device's newer revision and photo */
+ h.run("commerceKeepPicture(currentForm,{record:{id:'w-new',revision:'c0c0c0c0c0c0c0c0ffff',hasPicture:true}});");
+ assert.equal(h.run("S.img['cm.w-new']"),undefined);assert.equal(h.run("fotoTerbaru['cm.w-new']"),undefined);assert.equal(h.run("kv['cm.w-new']"),undefined);
+ /* an edit sent again is answered only with this device's own revision: its photo is kept as before */
+ h.run("currentForm._commerceIntent={module:'pembelian',action:'saveCommerceColor',payload:{expectedRevision:'aaaaaaaaaaaaaaaa1111',record:{id:'w-ed',gambar:'data:image/jpeg;base64,EDIT'}}};currentForm._commerceOriginal={id:'w-ed',revision:'aaaaaaaaaaaaaaaa1111'};commerceKeepPicture(currentForm,{record:{id:'w-ed',revision:'bbbbbbbbbbbbbbbb2222',hasPicture:true}});");
+ assert.deepEqual(J(h,"S.img['cm.w-ed']"),{ver:'bbbbbbbbbbbbbbbb',data:'data:image/jpeg;base64,EDIT'});
+ /* a first send of a new colour still knows its photo at once */
+ const k=setup();k.run("currentForm._commerceIntent={action:'saveCommerceColor',payload:{record:{id:'w-one',gambar:'data:image/jpeg;base64,ONE'}}};currentForm._commerceOriginal={};commerceKeepPicture(currentForm,{record:{id:'w-one',revision:'dddddddddddddddd3333',hasPicture:true}});");
+ assert.deepEqual(J(k,"S.img['cm.w-one']"),{ver:'dddddddddddddddd',data:'data:image/jpeg;base64,ONE'});
 });

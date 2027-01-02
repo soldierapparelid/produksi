@@ -37,7 +37,7 @@ test('the owner sees per PO how much is inspected and which sizes are done, part
 function cetak(){
   const c=vm.createContext({console,Promise,Date,setTimeout,clearTimeout});vm.runInContext(fs.readFileSync(path.join(root,'src/core.js'),'utf8'),c);
   vm.runInContext(esc+`
-    var A={},C={},S={img:{},state:{po:[],settings:{ukuran:['M','L','XL','XXL']}}},messages=[],dicetak=[],rencana=[],slipPreviews=[],lembar=null,requests=[];
+    var A={},C={},S={img:{},state:{po:[],settings:{ukuran:['M','L','XL','XXL']}}},messages=[],dicetak=[],rencana=[],slipPreviews=[],lembar=null,requests=[],kv={},Idb={put:function(s,k,v){kv[k]=v;}};
     function openSheet(fn,opt){lembar={render:fn,opt:opt};}function paintTop(){}function sheetHtml(t,b,f){return '<h2>'+t+'</h2>'+b+'<footer>'+(f||'')+'</footer>';}
     function emptyBox(s){return s;}function thumb(o){return '';}function ic(){return '';}function nf(n){return String(n||0);}function nfQty(n){return String(n).replace('.',',');}function satuanPendek(u){return u==='yard'?'yd':(u==='meter'?'m':'kg');}
     function tgl(s){return s;}function inisial(s){return String(s||'?').charAt(0).toUpperCase();}function gambarRef(o){return o.gambar?{id:o.id,ver:o.gambar}:null;}
@@ -45,6 +45,7 @@ function cetak(){
     function rencanaPotongRows(id){return rencana.filter(function(r){return r.poId===id;});}function rencanaPotongById(id){return null;}function rencanaPotongBlocked(){return '';}
     function poHarusDipotong(){return S.state.po.slice();}function poDaftar(){return {rows:S.state.po};}function toast(m,e){messages.push([m,!!e]);}function act(el,p){return p;}function quiet(){} function req(action,payload){requests.push({action:action,payload:JSON.parse(JSON.stringify(payload||{}))});return Promise.resolve({rows:[]});}function newId(){return 'print-id';}
   `,c);
+  vm.runInContext(part('/* foto: simpanan per versi','function ambilFotoToko('),c);
   vm.runInContext(part('/* ---------- cetak daftar potong ---------- */','/* ---------- akhir cetak daftar potong ---------- */'),c);
   vm.runInContext("dokumenCetakBuka=function(html,o){dicetak.push({html:html,o:o});return Promise.resolve({preview:true});};",c);
   return c;
