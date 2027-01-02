@@ -2,6 +2,18 @@
 
 Aplikasi produksi untuk owner/admin, tukang potong, maklon jahit, dan QC. Alur produksinya: PO → potong → penugasan jahit → setor → hitung/terima → QC → perbaikan bila perlu → stok gudang. Upah mengikuti jumlah yang berhak dibayar dari hitungan/QC; untuk PO stok, tombol OK owner/admin mencatat QC dan masuk BigSeller sekaligus (1.5.76). Stok bahan, gaji harian, kasbon, dan impor backup aplikasi lama berada di aplikasi yang sama.
 
+## Pembaruan tampilan 1.5.77b — Ganti foto warna dari formulir order
+
+Owner salah memasukkan foto warna saat membuat order, lalu meminta ganti foto langsung dari formulir order.
+
+- Di bawah tombol warna di formulir order (Order produk baru dan Edit order), produk yang sudah punya foto warna kini punya tombol **Ganti foto warna** di sebelah Tambah foto warna. Tombol itu membuka daftar warna produk tersebut dengan **Ganti** dan **Hapus**, di atas formulir order. Tanggal, harga, dan varian yang sudah diisi tetap ada di bawahnya.
+- Setelah foto diganti atau dihapus, daftar warna dan tombol warna di formulir order langsung memakai foto terbaru. Tutup daftar dengan **Tutup** untuk kembali ke order.
+- Tombol tetap ada walau sudah 24 warna (Tambah tidak ada lagi, ganti foto tetap bisa). Produk yang dihapus tidak menampilkan tombol ini.
+- Daftar warna dan formulir warna menulis nama produk beserta modelnya (mis. "Topi Tactical · Wing Lama"), karena beberapa produk bernama sama.
+- Bila foto warna diubah dari perangkat lain saat daftar terbuka, daftar dan tombol warna order ikut memakai foto terbaru bersama-sama.
+- **Pemuat foto:** bila foto yang sama tampil dengan dua versi di layar (lembar lama di bawah, lembar baru di atas), tiap versi diminta ke server sekali saja dan tiap foto tampil dengan foto yang dikirim server untuk versinya (untuk versi lama bisa saja sudah foto terbaru). Foto yang disimpan di perangkat mengikuti versi yang paling baru tampil, jadi foto lama tidak lagi menggeser foto baru, juga lewat gambar untuk supplier, cetak daftar potong, dan simpan produk/warna. Sebelumnya aplikasi bisa meminta foto itu berulang-ulang tanpa henti.
+- Rakitan `20270102-ganti-foto-1577b`; server tidak berubah (versi tetap 1.5.77). Build, pemeriksaan hasil build, dan **1.813 tes lulus**; lima putaran pemeriksaan independen.
+
 ## Rilis 1.5.77 — Foto per warna di Pembelian produk
 
 Owner ingin satu model menyimpan foto beberapa warna, supaya order ke supplier menampilkan foto sesuai warna yang diinput, dan gambar untuk supplier lebih rapi dan tidak buram.
@@ -16,6 +28,7 @@ Owner ingin satu model menyimpan foto beberapa warna, supaya order ke supplier m
 - Tidak diubah: foto produk, order lama, pembayaran, penerimaan, upah, dan HPP.
 
 - Versi **1.5.77**, rakitan `20270102-foto-warna-1577`, dari `main` `ab01be2`. Build, pemeriksaan hasil build, dan **1.795 tes lulus**; dua putaran pemeriksaan independen. Server dan tampilan wajib dipasang bersama (aksi baru + `enforceClientVersion`).
+- Server terpasang pada deployment yang sama, **Versi 92**, **2 Januari 2027 pukul 13.24 WIB**; server menjawab `appVersion: 1.5.77`. Tampilan lewat [PR #119](https://github.com/soldierapparelid/produksi/pull/119), `main` `75a5e28`. Upah 819 baris dan HPP 206 item: 0 beda sebelum/sesudah pasang; data Pembelian sama, hanya bertambah daftar warna kosong.
 
 ## Rilis 1.5.76 — Tombol "OK, sudah QC & masuk BigSeller"
 
