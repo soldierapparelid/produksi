@@ -89,6 +89,23 @@ test('supplier photos load the product and every matched colour, from the device
   await k.run("commerceSharePhotos(commerceData('pembelian').orders)");
   assert.deepEqual(json(k,'apiCalls.map(function(c){return c.payload.items.length;})'),[12,2]);
 });
+test('1.5.77b: a slow supplier-photo answer for the revision it started with never pushes out a newer photo the screen already keeps',async()=>{
+  const h=seeded(),NEW='9999999999999999',LAMA='data:image/png;base64,LAMA',BARU='data:image/png;base64,BARU';
+  h.run(`var pending=[];function Image(){}Object.defineProperty(Image.prototype,'src',{get:function(){return this._src;},set:function(v){var im=this;im._src=v;Promise.resolve().then(function(){im.onload();});}});
+  Api.call=function(action,payload){return new Promise(function(ok){pending.push({payload:JSON.parse(JSON.stringify(payload)),ok:ok});});};`);
+  h.run("var done=null;commerceSharePhotos([commerceFind('pembelian','orders','o2')]).then(function(r){done=r;})");await turn();
+  assert.ok(json(h,'pending[0].payload.items').some(i=>i.id==='w-hitam'&&i.rev==='dddddddddddddddd'));
+  /* meanwhile another device changed Hitam; the page drew the new revision and its photo was kept */
+  h.run(`fotoTerbaru['cm.w-hitam']='${NEW}';fotoSimpan('cm.w-hitam','${NEW}','${BARU}');`);
+  h.run(`pending[0].ok({images:{p1:'data:image/png;base64,P1','w-hitam':'${LAMA}'}})`);for(let i=0;i<4;i++)await turn();
+  assert.equal(h.run("done.foto['w-hitam'].src"),LAMA,'the supplier picture uses the photo of the revision it asked for');
+  assert.deepEqual(json(h,"S.img['cm.w-hitam']"),{ver:NEW,data:BARU},'the newer photo stays kept');assert.equal(h.run("kv['cm.w-hitam']"),NEW+'|'+BARU);
+  assert.equal(h.run("fotoData('cm.w-hitam','dddddddddddddddd')"),LAMA,'the older revision is still known for elements drawn with it');
+  /* the list still holds the older revision: a second picture reuses the photo kept for it, with no new request */
+  h.run("var again=null;commerceSharePhotos([commerceFind('pembelian','orders','o2')]).then(function(r){again=r;})");await turn();
+  assert.equal(h.run('pending.length'),1,'nothing is asked again');for(let i=0;i<4;i++)await turn();
+  assert.equal(h.run("again.foto['w-hitam'].src"),LAMA);
+});
 
 function shareStubs(h){
   h.run("var URL={createObjectURL:function(b){return 'blob:'+b.id;},revokeObjectURL:function(){}},blobNo=0;commerceSharePhotos=function(){return Promise.resolve({foto:{},kurang:[]});};commerceShareDraw=function(){return {toBlob:function(done){done({id:'b'+(++blobNo)});}};};");

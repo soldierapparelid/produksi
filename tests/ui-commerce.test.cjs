@@ -15,7 +15,8 @@ function harness(){
   var window={scrollTo:function(){}};
   `,context);
   const unitStart=html.indexOf('function satuanPendek('),unitEnd=html.indexOf('/* bahan yang dipakai',unitStart);assert.ok(unitStart>=0&&unitEnd>unitStart,'actual unit helper exists');vm.runInContext(html.slice(unitStart,unitEnd),context);
-  const helperStart=html.indexOf('function fTanggal('),helperEnd=html.indexOf('/* ---------- hitungan PO',helperStart);vm.runInContext(html.slice(helperStart,helperEnd),context);vm.runInContext(block,context);
+  const helperStart=html.indexOf('function fTanggal('),helperEnd=html.indexOf('/* ---------- hitungan PO',helperStart);vm.runInContext(html.slice(helperStart,helperEnd),context);
+  const fotoStart=html.indexOf('/* foto: simpanan per versi'),fotoEnd=html.indexOf('function ambilFotoToko(',fotoStart);assert.ok(fotoStart>0&&fotoEnd>fotoStart,'photo store exists');vm.runInContext(html.slice(fotoStart,fotoEnd),context);vm.runInContext(block,context);
   const coreSource=fs.readFileSync(path.resolve(__dirname,'../src/core.js'),'utf8'),notaSource=fs.readFileSync(path.resolve(__dirname,'../src/commerce.js'),'utf8');
   vm.runInContext(coreSource.match(/function coreNum\(v\) \{[^\r\n]+/)[0]+notaSource.slice(notaSource.indexOf('function coreNotaSizeBreakdown('),notaSource.indexOf('function coreNotaInvoiceHtml(')),context);
   const run=code=>vm.runInContext(code,context);const json=code=>JSON.parse(run('JSON.stringify('+code+')'));

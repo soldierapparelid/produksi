@@ -37,7 +37,7 @@ function ui(saved = []) {
   vm.runInContext(fs.readFileSync(path.join(root, 'src/core.js'), 'utf8'), context);
   vm.runInContext(`
     var A={},C={},D={produk:{}},S={token:'owner-session-1',img:{},state:{me:{id:'owner'},po:[],settings:{ukuran:['M','L','XL','XXL']}}},rencana=[],slipPreviews=[],requests=[],persisted=${JSON.stringify(saved)},nextId=0,lostNext=false,failedNext=false,lembar=null,paints=0,messages=[];
-    var holdHistory=false,historyPending=[],failHistory=false,imageData={'po-first':'data:image/png;base64,AAAA'},failImages=false,holdImages=false,imagePending=[];
+    var holdHistory=false,historyPending=[],failHistory=false,imageData={'po-first':'data:image/png;base64,AAAA'},failImages=false,holdImages=false,imagePending=[],kv={},Idb={put:function(s,k,v){kv[k]=v;}};
     function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
     function openSheet(fn,opt){lembar={render:fn,opt:opt};}function paintTop(){paints++;}
     function sheetHtml(t,b,f){return '<h2>'+esc(t)+'</h2>'+b+'<footer>'+(f||'')+'</footer>';}
@@ -70,6 +70,7 @@ function ui(saved = []) {
       return Promise.resolve({rows:JSON.parse(JSON.stringify(rows))});
     }
   `, context);
+  vm.runInContext(part('/* foto: simpanan per versi', 'function ambilFotoToko('), context);
   vm.runInContext(part('/* ---------- cetak daftar potong ---------- */', '/* ---------- akhir cetak daftar potong ---------- */'), context);
   const run = code => vm.runInContext(code, context);
   const json = code => JSON.parse(run('JSON.stringify(' + code + ')'));
@@ -338,6 +339,21 @@ test('a cold history reprint loads the photo before opening and printing, then r
   assert.match(u.printedHtml(), /data:image\/png;base64,AAAA/);
 });
 
+test('1.5.77b: the travel card prints the current PO photo even while the device still keeps another version, and never pushes the newer one out', async () => {
+  const u = ui();
+  /* the device keeps v0 and it is the newest drawn; the PO now points at v1 (e.g. the photo was changed on another device) */
+  u.run("S.img={'po-first':{ver:'v0',data:'data:image/png;base64,LAMA'}};fotoTerbaru['po-first']='v0';S.potongCetakPilih={tidak:{'po-second':true}};requests=[];");
+  await u.run('A.potongKartuJalan(null)');
+  assert.deepEqual(u.json('requests').filter(r => r.action === 'getGambar'), [{ action: 'getGambar', payload: { ids: ['po-first'] } }], 'the v1 photo is fetched because the device only has v0');
+  assert.match(u.printedHtml(), /<img class="foto" src="data:image\/png;base64,AAAA"/, 'the card uses the fetched v1 photo');
+  assert.doesNotMatch(u.printedHtml(), /LAMA/);
+  assert.deepEqual(u.json("S.img['po-first']"), { ver: 'v0', data: 'data:image/png;base64,LAMA' }, 'the version drawn last on screen stays kept');
+  assert.equal(u.run("fotoData('po-first','v1')"), 'data:image/png;base64,AAAA');
+  u.button('Tutup pratinjau').onclick();
+  await u.run('A.potongKartuJalan(null)');
+  assert.equal(u.json('requests').filter(r => r.action === 'getGambar').length, 1, 'printing again reuses the fetched photo');
+  assert.match(u.printedHtml(), /data:image\/png;base64,AAAA/);
+});
 test('a failed photo fetch does not silently print a pictureless card and can be retried', async () => {
   const u = ui();
   u.run("S.img={};failImages=true;S.potongCetakPilih={tidak:{'po-second':true}};");
