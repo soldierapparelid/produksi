@@ -63,8 +63,12 @@ function coreCommerceLookup(records, events) {
   (events||[]).forEach(function(e){var k=e.module+'|'+e.parentId;(out.events[k]||(out.events[k]=[])).push(e);});
   return out;
 }
-/* Product photos travel separately (getCommerceImages); lists carry a marker only. */
-function coreCommerceLean(value) { if(value&&value.gambar)value.hasPicture=true;if(value)delete value.gambar;return value; }
+/* Product and colour photos travel separately (getCommerceImages); lists carry a marker only.
+   A product keeps its photo in the record; a colour keeps only fotoHash, its bytes are in CommerceFoto. */
+function coreCommerceLean(value) { if(value&&(value.gambar||value.fotoHash))value.hasPicture=true;if(value){delete value.gambar;delete value.fotoHash;}return value; }
+/* A colour photo row is addressed by its content: the colour id (which has no dot) plus the start of the
+   photo hash. A new photo is a new row, so the row a live colour record points to is never overwritten. */
+function coreCommerceFotoId(warnaId, hash) { return String(warnaId)+'.'+String(hash||'').slice(0,24); }
 function coreCommerceRecordView(row, events, records, lookup) {
   var value=coreCommerceCopy(coreCommerceData(row)), embedded=value._initialPayment, own=(lookup?lookup.events[row.module+'|'+value.id]||[]:events||[]).filter(function(e){return e.module===row.module&&e.parentId===value.id;});
   var merge=row.module==='pembelian'&&row.kind==='order'?(lookup?lookup.invoiceMerges:coreCommerceInvoiceMergeIndex(events))[value.id]:null;
@@ -271,7 +275,7 @@ function coreInstallCommerceActions(actions,ctx) {  var store=ctx.store, tables=
     if(module==='hpp')return out;
     var rows=all(),events=store.read('CommerceEvent'),lookup=coreCommerceLookup(rows,events);
     function list(kind){return rows.filter(function(r){return r.module===module&&r.kind===kind;}).map(function(r){return coreCommerceRecordView(r,events,rows,lookup);});}
-    if(module==='pembelian'){out.suppliers=list('supplier');out.products=list('product').map(coreCommerceLean);out.orders=list('order');}
+    if(module==='pembelian'){out.suppliers=list('supplier');out.products=list('product').map(coreCommerceLean);out.warna=list('warna').map(coreCommerceLean);out.orders=list('order');}
     if(module==='nota')out.notes=list('nota');
     return out;
   }
@@ -333,7 +337,26 @@ function coreInstallCommerceActions(actions,ctx) {  var store=ctx.store, tables=
   function normalize(kind,r,previous){
     var out={id:id(r.id)},old=previous&&coreCommerceData(previous);
     if(kind==='supplier'){out.nama=text(r.nama,100,true);out.kontak=text(r.kontak,80);out.alamat=text(r.alamat,400);out.catatan=text(r.catatan,500);out.aktif=r.aktif!==false;}
-    if(kind==='product'){out.nama=text(r.nama,100,true);out.kategori=text(r.kategori,80);out.model=text(r.model,80);out.warna=text(r.warna,80);out.supplierId=id(r.supplierId);if(!find('pembelian','supplier',out.supplierId))fail('Supplier tidak ditemukan.');out.harga=r.harga==null||r.harga===''?0:num(r.harga,1e12,false,true);out.catatan=text(r.catatan,500);out.aktif=r.aktif!==false;out.gambar=r.gambar===undefined&&old?old.gambar||'':sourcePicture(r.gambar);}
+    if(kind==='product'){out.nama=text(r.nama,100,true);out.kategori=text(r.kategori,80);out.model=text(r.model,80);out.warna=text(r.warna,80);out.supplierId=id(r.supplierId);if(!find('pembelian','supplier',out.supplierId))fail('Supplier tidak ditemukan.');out.harga=r.harga==null||r.harga===''?0:num(r.harga,1e12,false,true);out.catatan=text(r.catatan,500);out.aktif=r.aktif!==false;out.gambar=r.gambar===undefined&&old?old.gambar||'':sourcePicture(r.gambar);
+      if(!old&&find('pembelian','warna',out.id))fail('Identitas produk bentrok dengan warna yang sudah ada. Muat ulang lalu coba lagi.');}
+    /* One colour of a product is its own small row, so the product cell never
+       grows with the colours. Its photo is a CommerceFoto row addressed by colour id
+       and photo hash (written by save); the record keeps only fotoHash, so a new photo
+       changes the revision. Orders keep {id,nama,jumlah}; the device matches a variant to a
+       colour by name. No history is kept inside the row. */
+    if(kind==='warna'){
+      if(!old&&find('pembelian','product',out.id))fail('Identitas warna bentrok dengan produk yang sudah ada. Muat ulang lalu coba lagi.');
+      out.produkId=id(r.produkId);if(old&&old.produkId!==out.produkId)fail('Warna tidak dapat dipindah ke produk lain.');
+      var parent=find('pembelian','product',out.produkId);if(!parent)fail('Produk untuk warna ini tidak ditemukan.');if(coreCommerceData(parent).deleted)fail('Produk sudah dihapus dari daftar. Warnanya tidak dapat ditambah atau diubah.');
+      out.nama=typeof r.nama==='string'?r.nama.trim():'';if(!out.nama||out.nama.length>60)fail('Nama warna wajib diisi, maksimal 60 huruf.');
+      var colorKey=function(s){return String(s||'').replace(/\s+/g,' ').trim().toLowerCase();},siblings=all().filter(function(row){if(row.module!=='pembelian'||row.kind!=='warna')return false;var d=coreCommerceData(row);return d.produkId===out.produkId&&!d.deleted&&d.id!==out.id;});
+      if(siblings.some(function(row){return colorKey(coreCommerceData(row).nama)===colorKey(out.nama);}))fail('Nama warna sudah ada pada produk ini.');
+      if(siblings.length>=24)fail('Maksimal 24 warna untuk satu produk.');
+      /* Left out on an edit, the saved position stays; a new colour starts at 0. */
+      var urutan=r.urutan;if(urutan==null||urutan==='')out.urutan=old&&Number.isSafeInteger(old.urutan)?old.urutan:0;else{urutan=typeof urutan==='number'?urutan:typeof urutan==='string'&&/^\s*\d{1,3}\s*$/.test(urutan)?Number(urutan):NaN;if(!Number.isInteger(urutan)||urutan<0||urutan>999)fail('Urutan warna harus angka bulat 0 sampai 999.');out.urutan=urutan;}
+      /* Left out on an edit, the saved photo stays; an empty photo is refused. */
+      var foto=r.gambar===undefined&&old?'':sourcePicture(r.gambar);out.fotoHash=foto?coreCommerceHash(foto):r.gambar===undefined&&old?String(old.fotoHash||''):'';if(!out.fotoHash)fail('Foto warna wajib diisi.');
+    }
     if(kind==='order'||kind==='nota'){
       if(!(r.items instanceof Array)||!r.items.length||r.items.length>100)fail('Isi 1 sampai 100 baris barang.');var seen={};
       out.items=r.items.map(function(i){var x={id:id(i.id)};if(seen[x.id])fail('Identitas baris barang ganda.');seen[x.id]=true;
@@ -380,7 +403,7 @@ function coreInstallCommerceActions(actions,ctx) {  var store=ctx.store, tables=
   function save(module,kind,p){
     var me=writable(p),r=p.record||{},key=id(r.id),old=find(module,kind,key),actor=me.id;
     var rawIntent=coreCommerceCopy(r);delete rawIntent.revision;var intent=coreCommerceHash({kind:kind,input:rawIntent,before:p.expectedRevision||''});
-    if(old){historyEditable(view(old));var data=coreCommerceData(old);if(kind==='product'&&data.deleted)fail('Produk sudah dihapus dari daftar. Buat produk baru jika masih diperlukan.');if(!p.expectedRevision&&data._createHash===intent&&data._createActor===actor)return reply(module,old,p,me);if(data._lastMutation&&data._lastMutation.hash===intent&&data._lastMutation.actor===actor)return reply(module,old,p,me);expected(old,p);}
+    if(old){historyEditable(view(old));var data=coreCommerceData(old);if(kind==='product'&&data.deleted)fail('Produk sudah dihapus dari daftar. Buat produk baru jika masih diperlukan.');if(kind==='warna'&&data.deleted)fail('Warna sudah dihapus dari daftar. Tambahkan warna baru jika masih diperlukan.');if(!p.expectedRevision&&data._createHash===intent&&data._createActor===actor||data._lastMutation&&data._lastMutation.hash===intent&&data._lastMutation.actor===actor){if(kind==='warna')sweepColorPhotos(data.id,coreCommerceFotoId(data.id,data.fotoHash));return reply(module,old,p,me);}expected(old,p);}
     else if(p.expectedRevision)fail('Catatan asal tidak ditemukan.');
     if(old&&kind==='order'&&(old.sourceHash||view(old).needsReview)&&me.divisi!=='owner')fail('Hanya owner yang dapat mengedit rincian order dari data lama atau yang perlu diperiksa.');
     var data=normalize(kind,r,old);if(kind==='nota'){if(old)data.noNota=coreCommerceData(old).noNota||key;else{var prefix='SA-'+data.date.replace(/-/g,'').slice(2)+'-',sequence=0;store.read('CommerceImport').forEach(function(row){sequence=Math.max(sequence,coreNum((coreCommerceData(row).summary||{}).notaCounter));});all().filter(function(row){return row.kind==='nota';}).forEach(function(row){var note=coreCommerceData(row),n=String(note.noNota||note.id||''),match=/^SA-\d{6}-(\d+)$/.exec(n);if(match)sequence=Math.max(sequence,Number(match[1]));});if(sequence>=999999)fail('Nomor nota tanggal ini penuh.');data.noNota=prefix+('000'+(sequence+1)).slice(-Math.max(3,String(sequence+1).length));}}
@@ -410,8 +433,27 @@ function coreInstallCommerceActions(actions,ctx) {  var store=ctx.store, tables=
       ['archived','archivedBy','archivedAt','restoredFrom','restoredBy','restoredAt'].forEach(function(k){if(notaLama[k]!==undefined)data[k]=notaLama[k];});
     }
     if(old){var prev=coreCommerceData(old);data._createHash=prev._createHash;data._createActor=prev._createActor;if(prev._initialPayment)data._initialPayment=prev._initialPayment;}else{data._createHash=intent;data._createActor=actor;var pay=initial(r,kind,data,me);if(pay)data._initialPayment=pay;}
-    data._lastMutation={hash:intent,actor:actor};var stamp=now(),row={id:coreCommerceKey(module,kind,key),module:module,kind:kind,parentId:'',data:JSON.stringify(data),revision:coreCommerceHash([data,stamp,actor]),dibuat:old?old.dibuat:stamp,dibuatOleh:old?old.dibuatOleh:actor,diubah:stamp,sourceHash:old?old.sourceHash:''};
-    checkRows('CommerceRecord',[row]);if(old)store.update('CommerceRecord',old.id,row);else store.append('CommerceRecord',row);return reply(module,row,p,me);
+    data._lastMutation={hash:intent,actor:actor};var stamp=now(),row={id:coreCommerceKey(module,kind,key),module:module,kind:kind,parentId:kind==='warna'?data.produkId:'',data:JSON.stringify(data),revision:coreCommerceHash([data,stamp,actor]),dibuat:old?old.dibuat:stamp,dibuatOleh:old?old.dibuatOleh:actor,diubah:stamp,sourceHash:old?old.sourceHash:''};
+    checkRows('CommerceRecord',[row]);if(kind==='warna'&&r.gambar!==undefined)putColorPhoto(data.id,sourcePicture(r.gambar),data.fotoHash,stamp);
+    if(old)store.update('CommerceRecord',old.id,row);else store.append('CommerceRecord',row);
+    if(kind==='warna')sweepColorPhotos(data.id,coreCommerceFotoId(data.id,data.fotoHash));return reply(module,row,p,me);
+  }
+  /* Runs only after every check of a colour save has passed, so a refused, stale
+     or replayed request writes no photo. The photo goes before the record, as a
+     new row beside the one the saved record still points to: if the record write
+     is lost, the old photo is still served, and the exact retry finds this row and
+     writes only the record. A row under this id with other content is repaired. */
+  function putColorPhoto(key,foto,hash,stamp){
+    var photo={id:coreCommerceFotoId(key,hash),warnaId:key,data:foto,hash:hash,diubah:stamp},saved=store.read('CommerceFoto').filter(function(f){return f.id===photo.id;})[0];checkRows('CommerceFoto',[photo]);
+    if(saved&&saved.warnaId===key&&saved.hash===hash&&saved.data===foto)return;if(saved)store.update('CommerceFoto',photo.id,photo);else store.append('CommerceFoto',photo);
+  }
+  /* After the colour record is written (or on an exact retry), removes the
+     colour's photo rows other than keep: the row the record points to, '' for a
+     deleted colour. A lost removal leaves a row no record points to, which is
+     never served and goes with the next write of that colour. The photo table is
+     read once per request (the store keeps it for the rest of the request). */
+  function sweepColorPhotos(key,keep){
+    store.read('CommerceFoto').filter(function(f){return f.warnaId===key&&f.id!==keep;}).map(function(f){return f.id;}).forEach(function(k){store.remove('CommerceFoto',k);});
   }
   actions.saveCommerceSupplier=function(p){return save('pembelian','supplier',p);};
   actions.saveCommerceProduct=function(p){return save('pembelian','product',p);};
@@ -427,6 +469,26 @@ function coreInstallCommerceActions(actions,ctx) {  var store=ctx.store, tables=
     data.deleted=true;data.aktif=false;data.deletedAt=stamp;data.deletedBy=me.id;data.deletedFromRevision=current.revision;
     var updated=Object.assign({},row,{data:JSON.stringify(data),revision:coreCommerceHash([data,stamp,me.id]),diubah:stamp});
     checkRows('CommerceRecord',[updated]);store.update('CommerceRecord',row.id,updated);return reply('pembelian',updated,p,me);
+  };
+  actions.saveCommerceColor=function(p){return save('pembelian','warna',p);};
+  /* A deleted colour is no longer matched: its variants fall back to the product
+     photo. The tombstone keeps only the metadata, for an exact retry and the
+     revision fence, and then the colour's CommerceFoto rows are removed (no photo
+     stays behind). The tombstone goes first: if its write is lost, the colour is
+     still live with its photo and the exact retry finishes the delete; if the
+     photo removal is lost, the tombstone has no fotoHash, so the row is never
+     served, and the same delete again removes it. The colours of a removed
+     product stay frozen with it, photos included. */
+  actions.deleteCommerceColor=function(p){
+    var me=writable(p),row=find('pembelian','warna',id(p.id)),current=view(row),data=coreCommerceCopy(coreCommerceData(row));
+    if(data.deleted){
+      if(data.deletedBy===me.id&&data.deletedFromRevision===p.expectedRevision){sweepColorPhotos(data.id,'');return reply('pembelian',row,p,me);}
+      fail('Warna sudah dihapus dari daftar. Muat ulang data.');
+    }
+    expected(row,p);var parent=find('pembelian','product',data.produkId);if(!parent||coreCommerceData(parent).deleted)fail('Produk sudah dihapus dari daftar. Warnanya disimpan tetap untuk riwayat pesanan.');
+    var stamp=now();delete data.fotoHash;delete data.gambar;data.deleted=true;data.deletedAt=stamp;data.deletedBy=me.id;data.deletedFromRevision=current.revision;
+    var updated=Object.assign({},row,{data:JSON.stringify(data),revision:coreCommerceHash([data,stamp,me.id]),diubah:stamp});
+    checkRows('CommerceRecord',[updated]);store.update('CommerceRecord',row.id,updated);sweepColorPhotos(data.id,'');return reply('pembelian',updated,p,me);
   };
   actions.saveCommerceOrder=function(p){return save('pembelian','order',p);};
   actions.mergeCommerceInvoices=function(p){
@@ -703,13 +765,19 @@ function coreInstallCommerceActions(actions,ctx) {  var store=ctx.store, tables=
   actions.getCommerceState=function(p){var me=admin(p,false,true),module=p.module;if(['pembelian','nota','hpp'].indexOf(module)<0)fail('Modul tidak dikenal.');if(module==='hpp')hppPrefetch();var waiting=pending();if(waiting.length)fail('Impor modul belum selesai. Owner perlu melanjutkan file yang sama sebelum modul dipakai.');
     return module==='hpp'?hppState(find('hpp','config','config'),me):stateOf(module,me);
   };
-  /* Photos for the products on screen. Each (product, revision) is kept in the
-     small per-image cache, so repeat requests do not load the record table. */
+  /* Photos for the products and colours on screen. Both share one id space (a
+     create refuses an id the other kind uses). Each (id, revision) is kept in the
+     small per-image cache, so repeat requests do not load the record table. A
+     product photo is in its record; a colour photo is read from CommerceFoto (at
+     most once per request, only when a colour misses the cache). Only the row the
+     record points to is served (its id and hash come from the record's fotoHash). */
   actions.getCommerceImages=function(p){admin(p,false,true);if(pending().length)fail('Impor modul belum selesai. Owner perlu melanjutkan file yang sama sebelum modul dipakai.');
     var seen={},items=(p.items instanceof Array?p.items:[]).slice(0,12).map(function(i){i=i||{};var rev=String(i.rev||'');if(!/^[a-f0-9]{8,64}$/.test(rev))fail('Identitas catatan tidak sah.');return {id:id(i.id),rev:rev,key:'cm.'+i.id+'.'+rev};}).filter(function(i){if(seen[i.id])return false;seen[i.id]=true;return true;});
     var out={},left=items;if(store.imgGet&&items.length){var hit=store.imgGet(items.map(function(i){return i.key;}));left=items.filter(function(i){if(!hit[i.key])return true;out[i.id]=hit[i.key];return false;});}
-    if(left.length){var want={},fresh={},events=store.read('CommerceEvent');left.forEach(function(i){want[i.id]=i;});
-      all().forEach(function(r){if(r.module!=='pembelian'||r.kind!=='product')return;var d=coreCommerceData(r),i=Object.prototype.hasOwnProperty.call(want,d.id)?want[d.id]:null;if(!i||!d.gambar||out[d.id])return;out[d.id]=d.gambar;if(coreCommerceRecordView(r,events,[]).revision.indexOf(i.rev)===0)fresh[i.key]=d.gambar;});
+    if(left.length){var want={},fresh={},events=store.read('CommerceEvent'),photos=null;left.forEach(function(i){want[i.id]=i;});
+      var colorPhoto=function(d){if(!photos){photos=Object.create(null);store.read('CommerceFoto').forEach(function(f){photos[f.id]=f;});}var f=photos[coreCommerceFotoId(d.id,d.fotoHash)];return f&&f.hash===d.fotoHash?String(f.data||''):'';};
+      all().forEach(function(r){if(r.module!=='pembelian'||r.kind!=='product'&&r.kind!=='warna')return;var d=coreCommerceData(r),i=Object.prototype.hasOwnProperty.call(want,d.id)?want[d.id]:null;if(!i||out[d.id])return;
+        var pic=r.kind==='product'?d.gambar:d.fotoHash?colorPhoto(d):'';if(!pic)return;out[d.id]=pic;if(coreCommerceRecordView(r,events,[]).revision.indexOf(i.rev)===0)fresh[i.key]=pic;});
       if(store.imgPut)store.imgPut(fresh);}
     return {images:out};
   };

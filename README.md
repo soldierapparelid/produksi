@@ -2,6 +2,21 @@
 
 Aplikasi produksi untuk owner/admin, tukang potong, maklon jahit, dan QC. Alur produksinya: PO → potong → penugasan jahit → setor → hitung/terima → QC → perbaikan bila perlu → stok gudang. Upah mengikuti jumlah yang berhak dibayar dari hitungan/QC; untuk PO stok, tombol OK owner/admin mencatat QC dan masuk BigSeller sekaligus (1.5.76). Stok bahan, gaji harian, kasbon, dan impor backup aplikasi lama berada di aplikasi yang sama.
 
+## Rilis 1.5.77 — Foto per warna di Pembelian produk
+
+Owner ingin satu model menyimpan foto beberapa warna, supaya order ke supplier menampilkan foto sesuai warna yang diinput, dan gambar untuk supplier lebih rapi dan tidak buram.
+
+- **Foto per warna (owner dan admin):** satu produk pembelian bisa menyimpan sampai 24 warna, tiap warna dengan fotonya sendiri. Tambahkan lewat Pembelian produk > Produk > buka produk > **Foto per warna** > Tambah warna, atau langsung dari formulir order lewat tombol **Tambah foto warna** di bawah pilihan produk. Ganti foto dan Hapus ada di daftar warna. Warna yang dihapus tidak dipakai lagi; variannya kembali memakai foto produk.
+- **Varian memakai foto warnanya:** varian order yang namanya sama dengan nama warna memakai foto warna itu, juga bila diikuti ukuran saja (mis. Olive L, Olive XL, Olive (L), Olive - XL, Olive Free Size, Olive FS, Olive XXS, Olive 42) atau tanda baca saja (Olive.). Nama lain, misalnya Hijau Army bila yang ada hanya warna Hijau, atau Hitam Oversize (Oversize dipakai sebagai nama model), tidak memakai foto warna. Barisnya tetap tampil tanpa foto warna.
+- **Formulir order:** tombol warna di bawah pilihan produk menambah varian. Bila model masih satu baris "Standar" yang belum diubah, baris itu diganti nama menjadi warna yang diketuk dan jumlah yang sudah diisi tetap dipakai, tidak dobel.
+- **Tampilan:** rincian invoice, kartu order, dan detail order menampilkan foto kecil per varian.
+- **Gambar untuk supplier:** didesain ulang berlatar putih dengan tulisan gelap, dibuat 2× supaya tajam. Tiap model punya foto utama, dan tiap baris varian punya foto warnanya. Cetak A4 / PDF ikut memuat foto warna. Bila ada foto yang belum termuat (sambungan putus), lembar menulis "N foto belum termuat" dengan tombol **Coba lagi**; gambar tetap bisa diunduh, dibagikan, atau dicetak.
+- **Server:** catatan warna `kind: 'warna'` di CommerceRecord hanya menyimpan nama, urutan, dan sidik foto (`fotoHash`). Fotonya disimpan di tabel baru **`CommerceFoto`** (`id`, `warnaId`, `data`, `hash`, `diubah`; `id` = id warna + `.` + 24 huruf awal sidik foto) yang tidak ikut cache baris, supaya Pembelian, Nota, dan HPP tetap cepat walau fotonya banyak. Foto baru ditulis sebagai baris baru; foto lama baru dibuang sesudah catatan warna tersimpan, jadi sambungan putus di tengah tidak menghilangkan foto yang sedang dipakai. Hapus warna menulis tanda hapus dulu, baru membuang fotonya. Aksi baru `saveCommerceColor` dan `deleteCommerceColor`. Sheet `CommerceFoto` dibuat otomatis pada permintaan pertama sesudah dipasang.
+- **Jawaban server hilang:** bila simpan foto warna belum terkonfirmasi, Periksa data terbaru mencocokkan foto yang tersimpan di server. Foto sama: dianggap tersimpan. Foto lain: formulir meminta dibuka kembali dari daftar. Pemeriksaan gagal: ditawarkan kirim ulang, dan server sendiri yang menolak bila catatan sudah berubah.
+- Tidak diubah: foto produk, order lama, pembayaran, penerimaan, upah, dan HPP.
+
+- Versi **1.5.77**, rakitan `20270102-foto-warna-1577`, dari `main` `ab01be2`. Build, pemeriksaan hasil build, dan **1.795 tes lulus**; dua putaran pemeriksaan independen. Server dan tampilan wajib dipasang bersama (aksi baru + `enforceClientVersion`).
+
 ## Rilis 1.5.76 — Tombol "OK, sudah QC & masuk BigSeller"
 
 Owner meminta langkah Input BigSeller yang terpisah dihapus. Sesudah setoran dihitung, lembar PO menulis "Harus catat BigSeller" dan PO berstatus QC. Owner atau admin menekan satu tombol, lalu QC dan BigSeller tercatat bersama.
